@@ -1,0 +1,276 @@
+package uz.akhu.phone.mod.ui;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Stroke;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
+import java.awt.geom.Path2D;
+import java.awt.geom.Arc2D.Double;
+
+final class Icons {
+   private Icons() {
+   }
+
+   static void draw(Graphics2D g0, String name, double cx, double cy, double size, Color c) {
+      Graphics2D g = (Graphics2D)g0.create();
+      g.translate(cx - size / 2.0, cy - size / 2.0);
+      g.scale(size / 24.0, size / 24.0);
+      g.setColor(c);
+      pen(g, 2.0);
+      switch (name) {
+         case "phone":
+            g.rotate(Math.toRadians(-135.0), 12.0, 12.0);
+            handset(g);
+            break;
+         case "end":
+            handset(g);
+            break;
+         case "video": {
+            g.fill(Ui.round(1.5, 5.5, 14.0, 13.0, 3.6));
+            Path2D p = path(17.0, 10.2, 21.2, 7.2, 21.2, 16.8, 17.0, 13.8);
+            g.fill(p);
+            pen(g, 1.6);
+            g.draw(p);
+            break;
+         }
+         case "camera":
+         case "flip": {
+            Area a = new Area(Ui.round(1.5, 6.0, 21.0, 14.5, 3.6));
+            a.add(new Area(new BasicStroke(2.0F, 1, 1).createStrokedShape(path(8.6, 4.6, 15.4, 4.6, 17.0, 8.0, 7.0, 8.0))));
+            a.add(new Area(path(8.6, 4.6, 15.4, 4.6, 17.0, 8.0, 7.0, 8.0)));
+            if (name.equals("camera")) {
+               a.subtract(new Area(Ui.circle(12.0, 13.2, 4.9)));
+               a.add(new Area(Ui.circle(12.0, 13.2, 3.2)));
+               g.fill(a);
+            } else {
+               Stroke s = new BasicStroke(1.7F, 1, 1);
+
+               for (int i = 0; i < 2; i++) {
+                  a.subtract(new Area(s.createStrokedShape(new Double(7.9, 9.1, 8.2, 8.2, 20.0, 130.0, 0))));
+                  a.subtract(new Area(path(6.1, 12.2, 10.6, 12.6, 7.4, 8.9)));
+                  a.transform(AffineTransform.getRotateInstance(Math.PI, 12.0, 13.2));
+               }
+
+               g.fill(a);
+            }
+            break;
+         }
+         case "message": {
+            Area a = new Area(new java.awt.geom.Ellipse2D.Double(1.8, 2.8, 20.4, 16.8));
+            Path2D p = new java.awt.geom.Path2D.Double();
+            p.moveTo(4.4, 14.5);
+            p.quadTo(5.2, 19.4, 2.9, 21.4);
+            p.quadTo(7.6, 21.4, 10.4, 18.6);
+            p.closePath();
+            a.add(new Area(p));
+            g.fill(a);
+            break;
+         }
+         case "dots":
+            draw(g, "message", 12.0, 12.0, 24.0, c);
+            g.setColor(new Color(2472016));
+
+            for (int i = -1; i < 2; i++) {
+               g.fill(Ui.circle(12.0 + i * 4.7, 11.2, 1.45));
+            }
+            break;
+         case "gear": {
+            Area a = new Area(Ui.circle(12.0, 12.0, 7.6));
+
+            for (int i = 0; i < 8; i++) {
+               Area t = new Area(Ui.round(10.0, 1.6, 4.0, 6.0, 1.3));
+               t.transform(AffineTransform.getRotateInstance(i * Math.PI / 4.0, 12.0, 12.0));
+               a.add(t);
+            }
+
+            a.subtract(new Area(Ui.circle(12.0, 12.0, 3.5)));
+            g.fill(a);
+            break;
+         }
+         case "person":
+         case "people":
+            boolean two = name.equals("people");
+            if (two) {
+               g.setColor(Ui.alpha(c, 0.6));
+               g.fill(Ui.circle(16.8, 8.6, 3.2));
+               g.fill(new Double(10.6, 13.6, 12.4, 12.4, 0.0, 180.0, 1));
+               g.setColor(c);
+            }
+
+            double x = two ? 9.0 : 12.0;
+            g.fill(Ui.circle(x, 7.6, 4.0));
+            g.fill(new Double(x - 7.8, 13.0, 15.6, 15.6, 0.0, 180.0, 1));
+            break;
+         case "picture":
+            g.draw(Ui.round(2.5, 4.0, 19.0, 16.0, 3.6));
+            g.fill(Ui.circle(8.0, 9.2, 1.8));
+            g.draw(open(3.4, 17.0, 8.8, 12.9, 12.2, 15.8, 16.2, 11.4, 20.8, 15.8));
+            break;
+         case "mic":
+         case "micoff":
+            g.fill(Ui.round(8.6, 2.0, 6.8, 12.0, 3.4));
+            g.draw(new Double(5.0, 4.4, 14.0, 13.6, 180.0, 180.0, 0));
+            g.draw(open(12.0, 18.2, 12.0, 21.6));
+            g.draw(open(8.6, 21.8, 15.4, 21.8));
+            if (name.equals("micoff")) {
+               slash(g);
+            }
+            break;
+         case "speaker":
+         case "speakeroff": {
+            Path2D p = path(3.0, 9.4, 6.6, 9.4, 11.4, 5.0, 11.4, 19.0, 6.6, 14.6, 3.0, 14.6);
+            g.fill(p);
+            pen(g, 1.4);
+            g.draw(p);
+            pen(g, 2.0);
+            g.draw(new Double(9.4, 8.2, 7.6, 7.6, -50.0, 100.0, 0));
+            g.draw(new Double(6.2, 4.4, 15.2, 15.2, -50.0, 100.0, 0));
+            if (name.equals("speakeroff")) {
+               slash(g);
+            }
+            break;
+         }
+         case "bell":
+         case "belloff": {
+            Path2D p = new java.awt.geom.Path2D.Double();
+            p.moveTo(12.0, 2.6);
+            p.curveTo(16.6, 2.6, 18.0, 6.0, 18.2, 9.6);
+            p.curveTo(18.4, 13.4, 19.4, 14.6, 20.6, 16.4);
+            p.lineTo(3.4, 16.4);
+            p.curveTo(4.6, 14.6, 5.6, 13.4, 5.8, 9.6);
+            p.curveTo(6.0, 6.0, 7.4, 2.6, 12.0, 2.6);
+            g.fill(p);
+            pen(g, 1.2);
+            g.draw(p);
+            g.fill(new Double(9.2, 15.6, 5.6, 5.8, 180.0, 180.0, 1));
+            if (name.equals("belloff")) {
+               slash(g);
+            }
+            break;
+         }
+         case "lock":
+            g.fill(Ui.round(4.6, 10.4, 14.8, 11.0, 3.0));
+            g.draw(new Double(7.8, 3.0, 8.4, 9.0, 0.0, 180.0, 0));
+            g.draw(open(7.8, 7.6, 7.8, 11.0));
+            g.draw(open(16.2, 7.6, 16.2, 11.0));
+            break;
+         case "back":
+            pen(g, 2.6);
+            g.draw(open(15.4, 3.6, 7.4, 12.0, 15.4, 20.4));
+            break;
+         case "next":
+            pen(g, 2.4);
+            g.draw(open(8.6, 4.6, 15.8, 12.0, 8.6, 19.4));
+            break;
+         case "up":
+            pen(g, 2.8);
+            g.draw(open(12.0, 20.0, 12.0, 4.4));
+            g.draw(open(5.4, 11.0, 12.0, 4.4, 18.6, 11.0));
+            break;
+         case "check":
+            pen(g, 2.8);
+            g.draw(open(4.4, 12.6, 9.8, 18.0, 19.6, 6.6));
+            break;
+         case "plus":
+            pen(g, 2.4);
+            g.draw(open(12.0, 4.0, 12.0, 20.0));
+            g.draw(open(4.0, 12.0, 20.0, 12.0));
+            break;
+         case "close":
+            pen(g, 2.4);
+            g.draw(open(5.4, 5.4, 18.6, 18.6));
+            g.draw(open(18.6, 5.4, 5.4, 18.6));
+            break;
+         case "search":
+            pen(g, 2.2);
+            g.draw(Ui.circle(10.4, 10.4, 6.6));
+            g.draw(open(15.4, 15.4, 20.6, 20.6));
+            break;
+         case "write":
+            g.draw(open(12.6, 4.0, 6.6, 4.0, 4.0, 6.6, 4.0, 17.4, 6.6, 20.0, 17.4, 20.0, 20.0, 17.4, 20.0, 11.4));
+            pen(g, 3.0);
+            g.draw(open(10.4, 13.6, 19.6, 4.4));
+            break;
+         case "trash":
+            g.draw(open(4.0, 6.4, 20.0, 6.4));
+            g.draw(open(9.0, 6.0, 9.6, 3.0, 14.4, 3.0, 15.0, 6.0));
+            g.draw(open(5.8, 6.6, 6.8, 21.0, 17.2, 21.0, 18.2, 6.6));
+            g.draw(open(10.0, 10.4, 10.2, 17.0));
+            g.draw(open(14.0, 10.4, 13.8, 17.0));
+            break;
+         case "smile":
+            g.draw(Ui.circle(12.0, 12.0, 9.4));
+            g.fill(Ui.circle(8.6, 9.6, 1.5));
+            g.fill(Ui.circle(15.4, 9.6, 1.5));
+            g.draw(new Double(7.0, 7.6, 10.0, 9.6, 200.0, 140.0, 0));
+            break;
+         case "case":
+            pen(g, 2.6);
+            g.draw(Ui.round(6.0, 2.4, 12.0, 19.2, 2.2));
+            g.fill(Ui.round(10.0, 17.2, 4.0, 1.8, 0.9));
+            break;
+         case "send": {
+            Path2D p = path(3.0, 11.0, 21.0, 3.0, 14.0, 21.0, 11.0, 13.4);
+            g.fill(p);
+            pen(g, 1.6);
+            g.draw(p);
+            break;
+         }
+         case "brush": {
+            pen(g, 3.4);
+            g.draw(open(20.0, 4.0, 12.4, 12.2));
+            Path2D p = new java.awt.geom.Path2D.Double();
+            p.moveTo(10.8, 12.4);
+            p.curveTo(5.0, 11.6, 6.6, 18.4, 2.6, 20.2);
+            p.curveTo(8.0, 22.6, 14.0, 20.4, 12.6, 14.2);
+            p.closePath();
+            g.fill(p);
+            break;
+         }
+         default:
+            throw new IllegalArgumentException(name);
+      }
+
+      g.dispose();
+   }
+
+   private static void pen(Graphics2D g, double w) {
+      g.setStroke(new BasicStroke((float)w, 1, 1));
+   }
+
+   private static Path2D open(double... p) {
+      Path2D out = new java.awt.geom.Path2D.Double();
+      out.moveTo(p[0], p[1]);
+
+      for (int i = 2; i < p.length; i += 2) {
+         out.lineTo(p[i], p[i + 1]);
+      }
+
+      return out;
+   }
+
+   private static Path2D path(double... p) {
+      Path2D out = open(p);
+      out.closePath();
+      return out;
+   }
+
+   private static void handset(Graphics2D g) {
+      Area a = new Area(new BasicStroke(4.4F, 0, 1).createStrokedShape(new Double(0.6, 9.6, 22.8, 17.0, 32.0, 116.0, 0)));
+
+      for (int s = -1; s < 2; s += 2) {
+         Area end = new Area(Ui.round(12.0 + s * 8.1 - 3.0, 10.6, 6.0, 6.4, 1.9));
+         end.transform(AffineTransform.getRotateInstance(Math.toRadians(s * 12), 12.0 + s * 8.1, 13.8));
+         a.add(end);
+      }
+
+      g.fill(a);
+   }
+
+   private static void slash(Graphics2D g) {
+      pen(g, 2.2);
+      g.draw(open(3.4, 3.0, 20.6, 21.4));
+   }
+}

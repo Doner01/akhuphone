@@ -1,0 +1,403 @@
+package uz.akhu.phone;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.Map.Entry;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.logging.Logger;
+import java.util.stream.Stream;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+
+final class Store {
+   static final UUID ALL = new UUID(0L, 0L);
+   static final int PHOTOS = 24;
+   private static final int KEEP = 100;
+   private final Path chatFolder;
+   private final Path peopleFolder;
+   private final Path photoFolder;
+   private final Logger log;
+   private final Map<String, List<Store.Message>> chats = new HashMap<>();
+   private final Map<UUID, Store.Person> people = new HashMap<>();
+   private static final int CACHED = 300;
+   private static final int[] GONE = new int[0];
+   private final Map<String, int[]> photos = new LinkedHashMap<String, int[]>(16, 0.75F, true) {
+      {
+         Objects.requireNonNull(Store.this);
+      }
+
+      @Override
+      protected boolean removeEldestEntry(Entry<String, int[]> var1) {
+         return this.size() > 300;
+      }
+   };
+   private final Map<String, Integer> old = new HashMap<>();
+   private boolean damaged;
+   private final Map<String, byte[]> kept = new HashMap<>();
+   private final ExecutorService disk = Executors.newSingleThreadExecutor(var0 -> new Thread(var0, "AkhuPhone saving"));
+
+   Store(Path var1, Logger var2) throws IOException {
+      this.log = var2;
+      this.chatFolder = Files.createDirectories(var1.resolve("chats"));
+      this.peopleFolder = Files.createDirectories(var1.resolve("people"));
+      this.photoFolder = Files.createDirectories(var1.resolve("photos"));
+
+      for (Path var4 : files(this.chatFolder)) {
+         this.readChat(var4);
+      }
+
+      for (Path var8 : files(this.peopleFolder)) {
+         this.readPerson(var8);
+      }
+
+      if (!this.damaged) {
+         Set var7 = this.used();
+
+         for (Path var5 : files(this.photoFolder)) {
+            if (!var7.contains(var5.getFileName().toString())) {
+               Files.delete(var5);
+            }
+         }
+      }
+   }
+
+   private Set<String> used() {
+      HashSet<String> var1 = new HashSet<>();
+
+      for (Store.Person var3 : this.people.values()) {
+         var1.addAll(var3.photos);
+         var1.add(var3.picture);
+      }
+
+      this.chats.values().forEach(var1x -> var1x.stream().filter(var0x -> var0x.kind == 'p').forEach(var1xx -> var1.add(var1xx.text)));
+      return var1;
+   }
+
+   private static List<Path> files(Path var0) throws IOException {
+      List<Path> var2;
+      try (Stream<Path> var1 = Files.list(var0)) {
+         var2 = var1.filter(var0x -> Files.isRegularFile(var0x) && !var0x.toString().matches(".*\\.(part|bad)")).toList();
+      }
+
+      return var2;
+   }
+
+   private void readChat(Path var1) throws IOException {
+      ArrayList<Store.Message> var2 = new ArrayList<>();
+      boolean var3 = false;
+
+      for (String var5 : Files.readAllLines(var1, StandardCharsets.ISO_8859_1)) {
+         try {
+            String[] var6 = var5.split(" ", 4);
+            var2.add(
+               new Store.Message(
+                  Long.parseLong(var6[0]), UUID.fromString(var6[1]), var6[2].charAt(0), new String(Base64.getDecoder().decode(var6[3]), StandardCharsets.UTF_8)
+               )
+            );
+         } catch (RuntimeException var7) {
+            var3 = true;
+            this.log.warning("Skipped a damaged line in " + var1.getFileName());
+         }
+      }
+
+      if (var3 || var2.size() > 100) {
+         var2 = new ArrayList<>(var2.subList(Math.max(0, var2.size() - 100), var2.size()));
+         replace(var1, String.join("", var2.stream().map(Store::line).toList()));
+      }
+
+      this.chats.put(var1.getFileName().toString(), var2);
+   }
+
+   private void readPerson(Path var1) throws IOException {
+      try {
+         YamlConfiguration var2 = new YamlConfiguration();
+         var2.load(var1.toFile());
+         Store.Person var3 = new Store.Person();
+         var3.name = var2.getString("name", "?");
+         var3.wallpaper = var2.getInt("wallpaper");
+         var3.picture = var2.getString("picture", "");
+         var3.quiet = var2.getBoolean("quiet");
+         var3.map = var2.getInt("map", -1);
+         var3.photos.addAll(var2.getStringList("photos"));
+         ConfigurationSection var4 = var2.getConfigurationSection("read");
+         if (var4 != null) {
+            var4.getKeys(false).forEach(var2x -> var3.read.put(var2x, var4.getLong(var2x)));
+         }
+
+         this.people.put(UUID.fromString(var1.getFileName().toString().replace(".yml", "")), var3);
+      } catch (InvalidConfigurationException | RuntimeException var5) {
+         this.damaged = true;
+         Files.move(var1, var1.resolveSibling(var1.getFileName() + ".bad"), StandardCopyOption.REPLACE_EXISTING);
+         this.log.severe("Damaged settings, kept as " + var1.getFileName() + ".bad: " + var5.getMessage());
+      }
+   }
+
+   private static String line(Store.Message var0) {
+      return var0.time + " " + var0.from + " " + var0.kind + " " + Base64.getEncoder().encodeToString(var0.text.getBytes(StandardCharsets.UTF_8)) + "\n";
+   }
+
+   private static void replace(Path var0, String var1) throws IOException {
+      Path var2 = var0.resolveSibling(var0.getFileName() + ".part");
+      Files.writeString(var2, var1, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, StandardOpenOption.SYNC);
+      Files.move(var2, var0, StandardCopyOption.REPLACE_EXISTING);
+   }
+
+   private void later(Store.Job var1) {
+      this.disk.execute(() -> {
+         try {
+            var1.run();
+         } catch (IOException var3) {
+            this.log.severe("Could not save: " + var3);
+         }
+      });
+   }
+
+   void close() {
+      this.disk.shutdown();
+
+      try {
+         this.disk.awaitTermination(10L, TimeUnit.SECONDS);
+      } catch (InterruptedException var2) {
+         Thread.currentThread().interrupt();
+      }
+   }
+
+   Store.Person person(UUID var1) {
+      return this.people.computeIfAbsent(var1, var0 -> new Store.Person());
+   }
+
+   String name(UUID var1) {
+      return var1.equals(ALL) ? "AKHU SMP" : this.person(var1).name;
+   }
+
+   List<UUID> everybody() {
+      return this.people
+         .entrySet()
+         .stream()
+         .filter(var0 -> !var0.getValue().name.equals("?"))
+         .sorted(Comparator.comparing(var0 -> var0.getValue().name.toLowerCase(Locale.ROOT)))
+         .map(Entry::getKey)
+         .toList();
+   }
+
+   void save(UUID var1) {
+      Store.Person var2 = this.person(var1);
+      YamlConfiguration var3 = new YamlConfiguration();
+      var3.set("name", var2.name);
+      var3.set("wallpaper", var2.wallpaper);
+      var3.set("picture", var2.picture);
+      var3.set("quiet", var2.quiet);
+      var3.set("map", var2.map);
+      var3.set("photos", new ArrayList<>(var2.photos));
+      var2.read.forEach((var1x, var2x) -> var3.set("read." + var1x, var2x));
+      String var4 = var3.saveToString();
+      this.later(() -> replace(this.peopleFolder.resolve(var1 + ".yml"), var4));
+   }
+
+   private static String key(UUID var0, UUID var1) {
+      if (!var0.equals(ALL) && !var1.equals(ALL)) {
+         return var0.compareTo(var1) < 0 ? var0 + "_" + var1 : var1 + "_" + var0;
+      } else {
+         return "all";
+      }
+   }
+
+   List<Store.Message> chat(UUID var1, UUID var2) {
+      return this.chats.getOrDefault(key(var1, var2), List.of());
+   }
+
+   Store.Message add(UUID var1, UUID var2, char var3, String var4) {
+      String var5 = key(var2, var1);
+      List<Store.Message> var6 = this.chats.computeIfAbsent(var5, var0 -> new ArrayList<>());
+      long var7 = Math.max(System.currentTimeMillis(), var6.isEmpty() ? 0L : var6.getLast().time + 1L);
+      Store.Message var9 = new Store.Message(var7, var2, var3, var4);
+      var6.add(var9);
+      if (var6.size() > 100) {
+         var6.removeFirst();
+         if (this.old.merge(var5, 1, Integer::sum) >= 100) {
+            this.old.remove(var5);
+            String var11 = String.join("", var6.stream().map(Store::line).toList());
+            this.later(() -> replace(this.chatFolder.resolve(var5), var11));
+            return var9;
+         }
+      }
+
+      String var10 = line(var9);
+      this.later(() -> Files.writeString(this.chatFolder.resolve(var5), var10, StandardOpenOption.CREATE, StandardOpenOption.APPEND));
+      return var9;
+   }
+
+   List<UUID> partners(UUID var1) {
+      ArrayList var2 = new ArrayList<>(List.of(ALL));
+
+      for (String var4 : this.chats.keySet()) {
+         int var5 = var4.indexOf(var1.toString());
+         if (var5 >= 0) {
+            var2.add(UUID.fromString(var5 == 0 ? var4.substring(37) : var4.substring(0, 36)));
+         }
+      }
+
+      var2.sort(Comparator.<UUID>comparingLong(var2x -> this.chat(var1, var2x).isEmpty() ? 0L : this.chat(var1, var2x).getLast().time).reversed());
+      return var2;
+   }
+
+   int unread(UUID var1, UUID var2) {
+      long var3 = this.person(var1).read.getOrDefault(key(var1, var2), 0L);
+      return (int)this.chat(var1, var2).stream().filter(var3x -> var3x.time > var3 && !var3x.from.equals(var1)).count();
+   }
+
+   int unread(UUID var1) {
+      return this.partners(var1).stream().mapToInt(var2 -> this.unread(var1, var2)).sum();
+   }
+
+   void seen(UUID var1, UUID var2) {
+      if (this.unread(var1, var2) > 0) {
+         this.person(var1).read.put(key(var1, var2), this.chat(var1, var2).getLast().time);
+         this.save(var1);
+      }
+   }
+
+   String photo(int[] var1) {
+      byte[] var2 = new byte[var1.length];
+
+      for (int var3 = 0; var3 < var2.length; var3++) {
+         var2[var3] = Canvas.near(var1[var3]);
+      }
+
+      String var6;
+      try {
+         var6 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(var2));
+      } catch (NoSuchAlgorithmException var5) {
+         throw new IllegalStateException(var5);
+      }
+
+      this.photos.put(var6, var1);
+      this.later(() -> Files.write(this.photoFolder.resolve(var6), var2));
+      return var6;
+   }
+
+   void forget(String var1) {
+      if (!this.used().contains(var1)) {
+         this.photos.remove(var1);
+         this.kept.remove(var1);
+         this.later(() -> Files.deleteIfExists(this.photoFolder.resolve(var1)));
+      }
+   }
+
+   private static byte[] digest(byte[] data) {
+      try {
+         return MessageDigest.getInstance("SHA-256").digest(data);
+      } catch (NoSuchAlgorithmException var2) {
+         throw new IllegalStateException(var2);
+      }
+   }
+
+   static boolean jpeg(String var0) {
+      return var0.matches("[0-9a-f]{32}");
+   }
+
+   boolean keep(String var1, byte[] var2) {
+      if (!jpeg(var1)) {
+         return false;
+      }
+
+      // Sending a photo again is fine, as long as it is byte for byte the same picture.
+      byte[] had = this.kept.get(var1);
+      Path file = this.photoFolder.resolve(var1);
+      if (had == null && Files.exists(file)) {
+         try {
+            had = digest(Files.readAllBytes(file));
+         } catch (IOException var5) {
+            this.log.warning("Cannot read photo " + var1 + ": " + var5.getMessage());
+            return false;
+         }
+      }
+
+      byte[] now = digest(var2);
+      if (had != null && !MessageDigest.isEqual(had, now)) {
+         return false;
+      }
+
+      this.kept.put(var1, now);
+      this.later(() -> {
+         if (!Files.exists(file)) {
+            Files.write(file, var2);
+         }
+      });
+      return true;
+   }
+
+   void read(String var1, Consumer<byte[]> var2) {
+      this.later(() -> {
+         if (Files.exists(this.photoFolder.resolve(var1))) {
+            var2.accept(Files.readAllBytes(this.photoFolder.resolve(var1)));
+         }
+      });
+   }
+
+   int[] photo(String var1) {
+      if (jpeg(var1)) {
+         return null;
+      } else {
+         int[] var2 = this.photos.computeIfAbsent(var1, var1x -> {
+            try {
+               byte[] var2x = Files.readAllBytes(this.photoFolder.resolve(var1x));
+               int[] var3 = new int[8784];
+
+               for (int var4 = 0; var4 < Math.min(var2x.length, var3.length); var4++) {
+                  var3[var4] = Canvas.rgb(var2x[var4]);
+               }
+
+               return var3;
+            } catch (NoSuchFileException var5) {
+               return GONE;
+            } catch (IOException var6) {
+               throw new UncheckedIOException(var6);
+            }
+         });
+         return var2 == GONE ? null : var2;
+      }
+   }
+
+   private interface Job {
+      void run() throws IOException;
+   }
+
+   record Message(long time, UUID from, char kind, String text) {
+   }
+
+   static final class Person {
+      String name = "?";
+      int wallpaper;
+      String picture = "";
+      boolean quiet;
+      int map = -1;
+      final List<String> photos = new ArrayList<>();
+      final Map<String, Long> read = new HashMap<>();
+   }
+}

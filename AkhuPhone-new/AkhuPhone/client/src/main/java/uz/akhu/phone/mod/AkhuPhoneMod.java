@@ -1,0 +1,461 @@
+package uz.akhu.phone.mod;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.platform.NativeImage;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.Reader;
+import java.io.Writer;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.ClientStopping;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.EndTick;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.Disconnect;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.Join;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AfterInit;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.AfterKeyPress;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping.Category;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload.Type;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import uz.akhu.phone.mod.ui.Host;
+
+public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
+   static final Logger LOG = LoggerFactory.getLogger("AkhuPhone");
+   private static AkhuPhoneMod mod;
+   private final Minecraft game = Minecraft.getInstance();
+   private Path folder;
+   private List<String> servers = List.of();
+   private String cameraName = "";
+   private String micName = "";
+   private KeyMapping key;
+   private Webcam webcam;
+   private Shots shots;
+   private Voice voice;
+   private Film film;
+   private Glass glass;
+   private App app;
+   private boolean micAllowed;
+   private boolean muted;
+   private boolean speaker = true;
+   private volatile float volume = 1.0F;
+   private volatile String chosenMic = "";
+   private boolean keyMade;
+
+   public void onInitializeClient() {
+      mod = this;
+      this.folder = FabricLoader.getInstance().getConfigDir().resolve("akhuphone");
+      URI relay = this.settings();
+      this.film = new Film(data -> this.send(Bytes.VIDEO, data));
+      this.glass = new Glass(this.film);
+      this.shots = new Shots(this.game, this.film::picture);
+      this.webcam = new Webcam(
+         () -> SdlCamera.open(this.cameraName), this.game, image -> this.film.picture(Host.Cam.WEBCAM, image), text -> this.app.webcamGone(text)
+      );
+      this.voice = new Voice(
+         () -> AlSound.mic(this.chosenMic.isEmpty() ? this.micName : this.chosenMic),
+         () -> AlSound.speaker(
+            (String)this.game.options.soundDevice().get(), () -> this.volume * this.game.options.getFinalSoundSourceVolume(SoundSource.VOICE)
+         ),
+         this.game,
+         data -> this.send(Bytes.VOICE, data),
+         text -> this.app.input(phone -> phone.note(text))
+      );
+      this.app = new App(this, this.folder, relay, this.film, this.glass);
+      this.loadKey();
+      PayloadTypeRegistry.clientboundPlay().register(Bytes.STATE, Bytes.codec(Bytes.STATE));
+
+      for (Type<Bytes> type : List.of(Bytes.APP, Bytes.VIDEO, Bytes.PHOTO, Bytes.TOKEN, Bytes.VOICE)) {
+         PayloadTypeRegistry.clientboundPlay().register(type, Bytes.codec(type));
+         PayloadTypeRegistry.serverboundPlay().register(type, Bytes.codec(type));
+      }
+
+      ClientPlayNetworking.registerGlobalReceiver(Bytes.STATE, (packet, context) -> {
+         int state = this.home() && packet.data().length == 1 ? packet.data()[0] : -1;
+         if (state == 2 || state == 3) {
+            this.micAllowed = state == 2;
+            this.mic();
+         }
+      });
+      this.receive(Bytes.APP, this.app::json);
+      this.receive(Bytes.VIDEO, this.film::packet);
+      this.receive(Bytes.PHOTO, this.app::photoPart);
+      ClientPlayNetworking.registerGlobalReceiver(Bytes.VOICE, (packet, context) -> {
+         if (this.home() && this.speaker) {
+            this.voice.hear(packet.data());
+         }
+      });
+      ClientPlayNetworking.registerGlobalReceiver(Bytes.TOKEN, (packet, context) -> {
+         if (this.home() && !this.keyMade) {
+            this.keyMade = true;
+            this.makeKey(packet.data());
+         }
+      });
+      ClientPlayConnectionEvents.JOIN.register((Join)(handler, sender, client) -> this.newVisit());
+      ClientPlayConnectionEvents.DISCONNECT.register((Disconnect)(handler, client) -> client.execute(this::newVisit));
+      ClientLifecycleEvents.CLIENT_STOPPING.register((ClientStopping)client -> {
+         this.webcam.quit();
+         this.app.quit();
+         this.shots.quit();
+         this.voice.quit();
+      });
+      Category keys = Category.register(Identifier.fromNamespaceAndPath("akhuphone", "keys"));
+      this.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.akhuphone.phone", 14, keys));
+      ClientTickEvents.END_CLIENT_TICK.register((EndTick)client -> this.tick());
+      ScreenEvents.AFTER_INIT
+         .register(
+            (AfterInit)(client, screen, width, height) -> ScreenKeyboardEvents.afterKeyPress(screen)
+               .register(
+                  (AfterKeyPress)(on, event) -> {
+                     if (this.key.matches(event)
+                        && !(on.getFocused() instanceof EditBox)
+                        && this.game.gui.screen() == on
+                        && (on instanceof TitleScreen || on instanceof PauseScreen || on instanceof JoinMultiplayerScreen)) {
+                        this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, on));
+                     }
+                  }
+               )
+         );
+   }
+
+   private void receive(Type<Bytes> channel, Consumer<byte[]> to) {
+      ClientPlayNetworking.registerGlobalReceiver(channel, (packet, context) -> {
+         if (this.home()) {
+            to.accept(packet.data());
+         }
+      });
+   }
+
+   private void newVisit() {
+      this.webcam.stop();
+      this.shots.cam(Host.Cam.OFF);
+      this.film.live(false);
+      this.film.cam(Host.Cam.OFF);
+      this.micAllowed = false;
+      this.muted = false;
+      this.voice.stop();
+      this.keyMade = false;
+      this.app.visit();
+   }
+
+   private void tick() {
+      while (this.key.consumeClick()) {
+         if (this.app.ringing()) {
+            this.app.run(this.app::answer);
+         }
+
+         this.open();
+      }
+
+      if (this.webcam.on() && !this.app.small() && !(this.game.gui.screen() instanceof PhoneScreen)) {
+         this.webcam.stop();
+      }
+   }
+
+   private void mic() {
+      this.voice.mic(this.micAllowed && !this.muted);
+   }
+
+   @Override
+   public void open() {
+      this.game.execute(() -> {
+         if (this.game.gui.screen() == null) {
+            this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, null));
+         }
+      });
+   }
+
+   @Override
+   public String name() {
+      return this.game.getUser().getName();
+   }
+
+   @Override
+   public void send(byte[] json) {
+      this.send(Bytes.APP, json);
+   }
+
+   @Override
+   public void sendPhoto(byte[] part) {
+      this.send(Bytes.PHOTO, part);
+   }
+
+   @Override
+   public void cam(Host.Cam to) {
+      this.game.execute(() -> {
+         this.shots.cam(to);
+         if (to == Host.Cam.WEBCAM) {
+            this.webcam.start();
+         } else {
+            this.webcam.stop();
+         }
+      });
+   }
+
+   @Override
+   public void camera(double zoom, boolean smooth) {
+      this.game.execute(() -> this.shots.settings(zoom, smooth));
+   }
+
+   @Override
+   public void photo(Consumer<BufferedImage> to) {
+      this.game.execute(() -> {
+         if (this.webcam.on()) {
+            to.accept(this.film.own());
+         } else if (!this.shots.photo(to)) {
+            to.accept(null);
+         }
+      });
+   }
+
+   @Override
+   public void head(String id, BiConsumer<BufferedImage, Boolean> to) {
+      this.game.execute(() -> to.accept(this.face(id), false));
+      CompletableFuture.delayedExecutor(5L, TimeUnit.SECONDS, this.game).execute(() -> to.accept(this.face(id), true));
+   }
+
+   private BufferedImage face(String id) {
+      try {
+         PlayerInfo info = this.game.getConnection() == null ? null : this.game.getConnection().getPlayerInfo(UUID.fromString(id));
+         if (info == null) {
+            return null;
+         } else {
+            Identifier skin = info.getSkin().body().texturePath();
+            if (this.game.getTextureManager().getTexture(skin) instanceof DynamicTexture own && own.getPixels() != null) {
+               return face(own.getPixels());
+            } else {
+               BufferedImage var7;
+               try (InputStream in = this.game.getResourceManager().open(skin)) {
+                  NativeImage image = NativeImage.read(in);
+
+                  try {
+                     var7 = face(image);
+                  } catch (Throwable var11) {
+                     if (image != null) {
+                        try {
+                           image.close();
+                        } catch (Throwable var10) {
+                           var11.addSuppressed(var10);
+                        }
+                     }
+
+                     throw var11;
+                  }
+
+                  if (image != null) {
+                     image.close();
+                  }
+               }
+
+               return var7;
+            }
+         }
+      } catch (IllegalArgumentException | IllegalStateException | IOException var13) {
+         LOG.debug("Head", var13);
+         return null;
+      }
+   }
+
+   private static BufferedImage face(NativeImage skin) {
+      BufferedImage face = new BufferedImage(8, 8, 1);
+
+      for (int y = 0; y < 8; y++) {
+         for (int x = 0; x < 8; x++) {
+            int hat = skin.getPixel(40 + x, 8 + y);
+            face.setRGB(x, y, hat >>> 24 > 127 ? hat : skin.getPixel(8 + x, 8 + y));
+         }
+      }
+
+      return face;
+   }
+
+   @Override
+   public void mute(boolean on) {
+      this.game.execute(() -> {
+         this.muted = on;
+         this.mic();
+      });
+   }
+
+   @Override
+   public void voice(boolean on, float loud, String microphone) {
+      this.volume = loud;
+      this.game.execute(() -> {
+         this.speaker = on;
+         if (!this.chosenMic.equals(microphone)) {
+            this.chosenMic = microphone;
+            this.voice.mic(false);
+            this.mic();
+         }
+      });
+   }
+
+   @Override
+   public List<String> microphones() {
+      return AlSound.mics();
+   }
+
+   @Override
+   public boolean hasWebcam() {
+      try {
+         return !SdlCamera.list().isEmpty();
+      } catch (RuntimeException | LinkageError | IOException var2) {
+         LOG.debug("Camera list", var2);
+         return false;
+      }
+   }
+
+   @Override
+   public void sound(String name) {
+      this.game.execute(() -> {
+         SoundManager var10000 = this.game.getSoundManager();
+
+         var10000.play(switch (name) {
+            case "send" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT, 1.8F);
+            case "shutter" -> SimpleSoundInstance.forUI(SoundEvents.SPYGLASS_USE, 1.4F);
+            case "lock" -> SimpleSoundInstance.forUI(SoundEvents.COMPARATOR_CLICK, 1.6F);
+            case "message" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.6F);
+            default -> SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.4F);
+         });
+      });
+   }
+
+   @Override
+   public boolean home() {
+      ServerData server = this.game.getCurrentServer();
+      return server != null && this.servers.contains(address(server.ip));
+   }
+
+   static String address(String text) {
+      String clean = text.strip().toLowerCase(Locale.ROOT);
+      return clean.contains(":") ? clean : clean + ":25565";
+   }
+
+   private void send(Type<Bytes> channel, byte[] data) {
+      if (this.home() && ClientPlayNetworking.canSend(channel)) {
+         ClientPlayNetworking.send(new Bytes(channel, data));
+      }
+   }
+
+   public static void world(RenderTarget screen) {
+      if (mod != null && mod.shots != null) {
+         mod.shots.frame(screen);
+      }
+   }
+
+   public static void beforeFrame(DeltaTracker time) {
+      if (mod != null && mod.shots != null) {
+         mod.shots.before(time);
+      }
+   }
+
+   public static void drawSign(GuiGraphicsExtractor g) {
+      if (mod != null && mod.app != null) {
+         mod.glass.draw(g, mod.app.shown(), mod.app.small());
+         mod.glass
+            .marks(g, mod.webcam.on() || mod.webcam.open(), mod.voice.open() && !mod.app.shown(), mod.webcam.preview(), mod.app.shown() || mod.app.small());
+      }
+   }
+
+   private URI settings() {
+      Properties all = new Properties();
+      all.setProperty("addresses", "213.230.69.193:20159, node2.mchost.uz:20159, akhu.mchost.uz:25565, akhu.mchost.uz:20159");
+      all.setProperty("relay", "http://node2.mchost.uz:20352/phone/");
+      all.setProperty("camera", "");
+      all.setProperty("microphone", "");
+      Path file = this.folder.resolve("settings.properties");
+
+      try {
+         Files.createDirectories(this.folder);
+         if (Files.exists(file)) {
+            try (Reader in = Files.newBufferedReader(file)) {
+               all.load(in);
+            }
+         } else {
+            try (Writer out = Files.newBufferedWriter(file)) {
+               all.store(
+                  out, "addresses: the only addresses that may use webcam and microphone. camera, microphone: a part of the name, empty = the normal one."
+               );
+            }
+         }
+      } catch (IllegalArgumentException | IOException var11) {
+         LOG.warn("The settings cannot be read", var11);
+      }
+
+      this.servers = Arrays.stream(all.getProperty("addresses").split(",")).map(AkhuPhoneMod::address).toList();
+      this.cameraName = all.getProperty("camera").strip();
+      this.micName = all.getProperty("microphone").strip();
+
+      try {
+         return URI.create(all.getProperty("relay").strip());
+      } catch (IllegalArgumentException var6) {
+         LOG.warn("The relay address is wrong", var6);
+         return URI.create("http://node2.mchost.uz:20352/phone/");
+      }
+   }
+
+   private Path keyFile() {
+      return this.folder.resolve(this.game.getUser().getProfileId() + ".key");
+   }
+
+   private void loadKey() {
+      try {
+         if (Files.exists(this.keyFile())) {
+            this.app.use(new Secret(Files.readAllBytes(this.keyFile())));
+         }
+      } catch (GeneralSecurityException | IOException var2) {
+         LOG.warn("The phone key cannot be read. Join the server for a new one", var2);
+      }
+   }
+
+   private void makeKey(byte[] server) {
+      try {
+         KeyPair mine = Secret.pair();
+         Secret secret = new Secret(Secret.agree(mine, server));
+         ClientPlayNetworking.send(new Bytes(Bytes.TOKEN, mine.getPublic().getEncoded()));
+         this.app.use(secret);
+         Files.write(this.keyFile(), secret.token);
+      } catch (GeneralSecurityException | IOException var4) {
+         LOG.warn("No phone key", var4);
+      }
+   }
+}

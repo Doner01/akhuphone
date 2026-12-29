@@ -1,0 +1,1920 @@
+package uz.akhu.phone.mod.ui;
+
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Composite;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.Paint;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Shape;
+import java.awt.TexturePaint;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
+import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Map.Entry;
+import java.util.function.LongSupplier;
+
+public final class Phone {
+   public static final int W = 540;
+   public static final int H = 960;
+   private static final Phone.Page LOCK = new Phone.Page("lock", "");
+   private static final Phone.Page START = new Phone.Page("home", "");
+   private static final int[] CASES = new int[]{13112861, 1842208, 15921908, 2976740, 5980072, 2071907, 15899570, 15901498};
+   private static final Color GLASS = new Color(44, 44, 50, 150);
+   private static final Color DARK_TOP = new Color(2304568);
+   private static final Color DARK_LOW = new Color(460812);
+   static LongSupplier clock = System::currentTimeMillis;
+   private final Host host;
+   private final Deque<Phone.Page> back = new ArrayDeque<>();
+   private final List<Phone.Hit> hits = new ArrayList<>();
+   private final List<Phone.Video> videos = new ArrayList<>();
+   private final Map<String, Phone.Field> fields = new HashMap<>();
+   private final Map<Phone.Page, Double> places = new HashMap<>();
+   private final Map<String, List<int[]>> wraps = new HashMap<>();
+   private final Map<String, BufferedImage> small = new LinkedHashMap<String, BufferedImage>(16, 0.75F, true) {
+      {
+         Objects.requireNonNull(Phone.this);
+      }
+
+      @Override
+      protected boolean removeEldestEntry(Entry<String, BufferedImage> e) {
+         return this.size() > 40;
+      }
+   };
+   private Phone.Page page = LOCK;
+   private Host.Call call;
+   private boolean aside;
+   private boolean away = true;
+   private long now;
+   private long closedAt;
+   private long flash;
+   private long scrolled = -10000L;
+   private int wait;
+   private BufferedImage from;
+   private BufferedImage to;
+   private String motion = "";
+   private long moved = -10000L;
+   private Point zoom = new Point(270, 480);
+   private int mx = -1;
+   private int my = -1;
+   private int pressY;
+   private int dragY;
+   private String over = "";
+   private String down = "";
+   private boolean dragging;
+   private double scroll;
+   private double target;
+   private double most;
+   private boolean focus;
+   private String note = "";
+   private long noteAt = -10000L;
+   private boolean quick;
+   private String sure = "";
+   private String wallKey = "";
+   private BufferedImage wall;
+   private BufferedImage soft;
+   private static final int BW = 640;
+   private static final int BH = 132;
+   private String[] news;
+   private long newsAt;
+   private String bannerKey = "";
+   private BufferedImage banner;
+   private static final double FONT = 23.5;
+   private static final double STEP = 25.0;
+   private static final double PAD = 7.0;
+
+   public Phone(Host host) {
+      this.host = host;
+   }
+
+   public void open() {
+      this.now = clock.getAsLong();
+      this.moved = -10000L;
+      if (this.now - this.closedAt > 60000L && this.host.call() == null) {
+         this.leave();
+         this.page = LOCK;
+         this.back.clear();
+      }
+
+      this.aside = this.away = false;
+      this.filming(this.page.name.equals("camera"));
+   }
+
+   public void close() {
+      this.closedAt = clock.getAsLong();
+      this.away = true;
+      this.aside = false;
+      this.hover(-1, -1);
+      this.down = "";
+      this.filming(false);
+   }
+
+   public List<Phone.Video> video() {
+      return List.copyOf(this.videos);
+   }
+
+   public boolean typing() {
+      return this.focus && (this.view().equals("thread") || this.view().equals("people"));
+   }
+
+   public void note(String text) {
+      this.note = text;
+      this.noteAt = clock.getAsLong();
+   }
+
+   public void message(String chat, String name, String text) {
+      if (!this.host.get("quiet", "off").equals("on") && (!this.view().equals("thread") || !this.page.arg.equals(chat) || this.closedAt >= this.moved)) {
+         this.news = new String[]{chat, name, text};
+         this.newsAt = clock.getAsLong();
+      }
+   }
+
+   public void hover(int x, int y) {
+      this.mx = x;
+      this.my = y;
+      this.over = this.at(x, y);
+   }
+
+   public void press(int x, int y) {
+      this.hover(x, y);
+      this.down = this.over;
+      this.pressY = this.dragY = y;
+      this.dragging = false;
+      if (this.down.equals("volume")) {
+         this.volume(x);
+      }
+   }
+
+   public void drag(int x, int y) {
+      this.mx = x;
+      this.my = y;
+      if (this.down.equals("volume")) {
+         this.volume(x);
+      } else {
+         if (!this.dragging && Math.abs(y - this.pressY) > 10) {
+            this.dragging = true;
+            this.down = "";
+         }
+
+         if (this.dragging) {
+            this.move(this.view().equals("thread") ? y - this.dragY : this.dragY - y);
+            this.scroll = this.target;
+         }
+
+         this.dragY = y;
+         this.over = this.at(x, y);
+      }
+   }
+
+   public void release(int x, int y) {
+      this.hover(x, y);
+      String was = this.down;
+      this.down = "";
+      if (this.dragging) {
+         this.dragging = false;
+         if (this.view().equals("lock") && this.pressY - y > 90) {
+            this.unlock();
+         }
+      } else if (!was.isEmpty() && was.equals(this.over)) {
+         for (int i = this.hits.size() - 1; i >= 0; i--) {
+            if (this.hits.get(i).id.equals(was)) {
+               Runnable act = this.hits.get(i).act;
+               if (act != null) {
+                  act.run();
+               }
+
+               return;
+            }
+         }
+      }
+   }
+
+   public void scroll(double notches) {
+      if (this.view().equals("lock")) {
+         this.unlock();
+      } else {
+         this.move(this.view().equals("thread") ? notches * 90.0 : -notches * 90.0);
+      }
+   }
+
+   public void type(String text) {
+      if (this.typing()) {
+         Phone.Field f = this.field();
+
+         for (int c : text.codePoints().toArray()) {
+            if (c == 13 || c == 10 || c == 9) {
+               c = 32;
+            }
+
+            if (!Character.isISOControl(c) && f.s.length() < 500) {
+               f.s.insert(f.caret, Character.toString(c));
+               f.caret = f.caret + Character.charCount(c);
+            }
+         }
+
+         if (this.page.name.equals("people")) {
+            this.scroll = this.target = 0.0;
+         }
+      }
+   }
+
+   public void key(Phone.Key k) {
+      if (this.typing()) {
+         Phone.Field f = this.field();
+         int n = f.s.length();
+         int prev = f.caret > 0 ? f.s.offsetByCodePoints(f.caret, -1) : 0;
+         int next = f.caret < n ? f.s.offsetByCodePoints(f.caret, 1) : n;
+         switch (k) {
+            case ENTER:
+               if (this.page.name.equals("thread")) {
+                  this.send();
+               }
+               break;
+            case BACKSPACE:
+               f.s.delete(prev, f.caret);
+               f.caret = prev;
+               break;
+            case DELETE:
+               f.s.delete(f.caret, next);
+               break;
+            case LEFT:
+               f.caret = prev;
+               break;
+            case RIGHT:
+               f.caret = next;
+               break;
+            case HOME:
+               f.caret = 0;
+               break;
+            case END:
+               f.caret = n;
+         }
+      }
+   }
+
+   public BufferedImage banner() {
+      Host.Call c = this.host.call();
+      boolean ring = c != null && c.state().equals("ringing");
+      if (this.news != null && clock.getAsLong() - this.newsAt > 5000L) {
+         this.news = null;
+      }
+
+      if (!ring && this.news == null) {
+         this.bannerKey = "";
+         return this.banner = null;
+      } else {
+         String id = ring ? c.id() : this.news[0];
+         String name = ring ? c.name() : this.news[1];
+         BufferedImage face = this.host.head(id);
+         this.letters();
+         String key = "" + Ui.block + ring + id + name + (ring ? c.video() : this.news[2]) + System.identityHashCode(face);
+         if (key.equals(this.bannerKey)) {
+            return this.banner;
+         } else {
+            this.bannerKey = key;
+            this.banner = new BufferedImage(640, 132, 3);
+            Graphics2D g = Ui.graphics(this.banner);
+            Shape s = Ui.round(12.0, 8.0, 616.0, 108.0, 54.0);
+            Ui.shadow(g, s, 7.0, 0.1);
+            Ui.fill(g, s, new Color(16579837));
+            Ui.face(g, face, name, 28.0, 24.0, 74.0);
+            double room = ring ? 332.0 : 480.0;
+            Ui.text(g, Ui.fit(name, 2, 29.0, room), 116.0, 54.0, 2, 29.0, Ui.INK, 0);
+            Ui.text(
+               g, Ui.fit(ring ? (c.video() ? "Video call" : "Voice call") + " · K to answer" : this.news[2], 0, 22.5, room), 116.0, 84.0, 0, 22.5, Ui.GREY, 0
+            );
+            if (ring) {
+               Ui.fill(g, Ui.circle(491.0, 60.0, 33.0), Ui.RED);
+               Icons.draw(g, "end", 491.0, 59.0, 38.0, Color.WHITE);
+               Ui.fill(g, Ui.circle(579.0, 60.0, 33.0), Ui.GREEN);
+               Icons.draw(g, "phone", 579.0, 60.0, 34.0, Color.WHITE);
+            }
+
+            g.dispose();
+            return this.banner;
+         }
+      }
+   }
+
+   public boolean bannerPress(int x, int y) {
+      Host.Call c = this.host.call();
+      if (c != null && c.state().equals("ringing")) {
+         if (x < 450) {
+            return true;
+         } else if (x < 535) {
+            this.host.hangup();
+            return false;
+         } else {
+            this.host.answer();
+            return true;
+         }
+      } else if (this.news == null) {
+         return false;
+      } else {
+         String chat = this.news[0];
+         this.news = null;
+         if (!this.page.equals(new Phone.Page("thread", chat))) {
+            this.leave();
+            this.back.clear();
+            this.back.push(START);
+            this.page = new Phone.Page("thread", chat);
+            this.enter();
+         }
+
+         this.closedAt = clock.getAsLong();
+         this.aside = true;
+         return true;
+      }
+   }
+
+   private String view() {
+      return this.call != null && !this.aside ? this.call.state() : this.page.name;
+   }
+
+   private void go(String name, String arg, String how) {
+      this.keep(how);
+      this.back.push(this.page);
+      this.change(new Phone.Page(name, arg));
+   }
+
+   private void back() {
+      this.keep(!this.page.name.equals("camera") && this.back.size() != 1 ? "pop" : "close");
+      this.change(this.back.isEmpty() ? START : this.back.pop());
+   }
+
+   private void home() {
+      if (!this.page.equals(START)) {
+         this.keep("close");
+         this.back.clear();
+         this.change(START);
+      }
+   }
+
+   private void unlock() {
+      this.keep("lift");
+      this.back.clear();
+      this.change(START);
+      this.host.sound("lock");
+   }
+
+   private void change(Phone.Page p) {
+      this.leave();
+      this.page = p;
+      this.enter();
+   }
+
+   private void leave() {
+      this.places.put(this.page, this.target);
+      if (this.page.name.equals("camera")) {
+         this.filming(false);
+      }
+   }
+
+   private void enter() {
+      this.scroll = this.target = this.page.name.equals("thread")
+         ? 0.0
+         : this.places.getOrDefault(this.page, this.page.arg.equals("case") ? 611.0 : (this.page.arg.equals("sound") ? 771.0 : 0.0));
+      this.most = 1.0E9;
+      this.sure = "";
+      this.quick = false;
+      this.focus = this.page.name.equals("thread");
+      this.wraps.clear();
+      if (this.page.name.equals("thread")) {
+         this.host.open(this.page.arg);
+      }
+
+      if (this.page.name.equals("camera")) {
+         this.filming(true);
+      }
+   }
+
+   private void filming(boolean on) {
+      if (this.host.call() == null) {
+         if (!on && this.page.name.equals("camera")) {
+            this.host.cam(Host.Cam.OFF);
+         }
+
+         if (on && this.host.cam() == Host.Cam.OFF) {
+            this.host.cam(Host.Cam.GAME);
+         }
+      }
+   }
+
+   private void keep(String how) {
+      if (this.from == null) {
+         this.from = new BufferedImage(540, 960, 3);
+         this.to = new BufferedImage(540, 960, 3);
+      }
+
+      if (this.mx >= 0 && how.equals("zoom")) {
+         this.zoom = new Point(this.mx, this.my);
+      }
+
+      this.now = clock.getAsLong();
+      this.screen(this.from);
+      this.motion = how;
+      this.moved = this.now;
+   }
+
+   private void move(double by) {
+      this.scrolled = clock.getAsLong();
+      this.target = Math.clamp(this.target + by, 0.0, Math.max(0.0, this.most));
+      if (this.page.name.equals("thread") && !this.aside && this.most < 1.0E8 && this.target > this.most - 300.0) {
+         this.host.older(this.page.arg);
+      }
+   }
+
+   private void volume(int x) {
+      this.host.set("volume", String.valueOf(Math.clamp(Math.round((x - 90) / 330.0 * 100.0), 0, 100)));
+   }
+
+   private int level() {
+      try {
+         return Math.clamp((long)Integer.parseInt(this.host.get("volume", "80")), 0, 100);
+      } catch (NumberFormatException var2) {
+         return 80;
+      }
+   }
+
+   private Phone.Field field() {
+      return this.fields.computeIfAbsent(this.page.name + this.page.arg, k -> new Phone.Field());
+   }
+
+   private void send() {
+      Phone.Field f = this.field();
+      String s = f.s.toString().strip();
+      if (!s.isEmpty()) {
+         this.host.send(this.page.arg, s);
+         this.host.sound("send");
+         f.s.setLength(0);
+         f.caret = 0;
+         this.target = 0.0;
+      }
+   }
+
+   private void dial(String id, boolean video) {
+      if (this.host.noCalls() != null) {
+         this.note(this.host.noCalls());
+      } else if (this.call != null) {
+         this.note("You are already in a call.");
+      } else {
+         this.aside = false;
+         this.host.call(id, video);
+      }
+   }
+
+   private void letters() {
+      boolean block = this.host.get("font", "inter").equals("block");
+      if (Ui.block != block) {
+         Ui.block = block;
+         this.wraps.clear();
+      }
+   }
+
+   public int paint(BufferedImage img) {
+      this.now = clock.getAsLong();
+      this.letters();
+      Host.Call next = this.host.call();
+      String was = this.view();
+      boolean fresh = next != null && next.state().equals("ringing") && (this.call == null || !this.call.state().equals("ringing"));
+      String will = next == null ? this.page.name : (this.aside && !fresh ? this.page.name : next.state());
+      if (!was.equals(will)) {
+         this.keep("fade");
+      }
+
+      this.call = next;
+      if (next == null || fresh) {
+         this.aside = false;
+      }
+
+      this.wait = (int)(60000L - this.now % 60000L);
+      double t = (this.now - this.moved) / (this.motion.equals("fade") ? 220.0 : 260.0);
+      if (!(t >= 1.0) && !(t < 0.0)) {
+         this.wait = 16;
+         this.screen(this.to);
+         this.compose(img, 1.0 - Math.pow(1.0 - t, 3.0));
+      } else {
+         this.screen(img);
+      }
+
+      this.notice(img);
+      String o = this.at(this.mx, this.my);
+      if (!o.equals(this.over)) {
+         this.over = o;
+         this.wait = Math.min(this.wait, 16);
+      }
+
+      return Math.max(1, this.wait);
+   }
+
+   private void compose(BufferedImage img, double t) {
+      Graphics2D g = Ui.graphics(img);
+      g.setComposite(AlphaComposite.Clear);
+      g.fillRect(0, 0, 540, 960);
+      g.setComposite(AlphaComposite.SrcOver);
+      String var5 = this.motion;
+      switch (var5) {
+         case "push":
+         case "pop": {
+            boolean push = this.motion.equals("push");
+            double k = push ? t : 1.0 - t;
+            BufferedImage low = push ? this.from : this.to;
+            BufferedImage top = push ? this.to : this.from;
+            g.drawImage(low, (int)(-162.0 * k), 0, null);
+            g.setColor(new Color(0, 0, 0, (int)(50.0 * k)));
+            g.fillRect(0, 0, 540, 960);
+            g.drawImage(top, (int)(540.0 * (1.0 - k)), 0, null);
+            break;
+         }
+         case "zoom":
+         case "close": {
+            boolean in = this.motion.equals("zoom");
+            double k = in ? t : 1.0 - t;
+            double s = 0.35 + 0.65 * k;
+            g.drawImage(in ? this.from : this.to, 0, 0, null);
+            g.translate(this.zoom.x * (1.0 - k), this.zoom.y * (1.0 - k));
+            g.scale(s, s);
+            g.translate(-this.zoom.x * (1.0 - k), -this.zoom.y * (1.0 - k));
+            g.setComposite(AlphaComposite.SrcOver.derive((float)Math.clamp(k * 1.6, 0.0, 1.0)));
+            g.setPaint(new TexturePaint(in ? this.to : this.from, new Rectangle(540, 960)));
+            g.fill(Ui.round(0.0, 0.0, 540.0, 960.0, 70.0));
+            break;
+         }
+         case "lift":
+            g.drawImage(this.to, 0, 0, null);
+            g.setComposite(AlphaComposite.SrcOver.derive((float)(1.0 - t * t)));
+            g.drawImage(this.from, 0, (int)(-960.0 * t * 0.7), null);
+            break;
+         default:
+            g.drawImage(this.to, 0, 0, null);
+            g.setComposite(AlphaComposite.SrcOver.derive((float)(1.0 - t)));
+            g.drawImage(this.from, 0, 0, null);
+      }
+
+      g.dispose();
+   }
+
+   private void screen(BufferedImage img) {
+      this.hits.clear();
+      this.videos.clear();
+      if (Math.abs(this.target - this.scroll) > 0.5) {
+         this.scroll = this.scroll + (this.target - this.scroll) * 0.38;
+         this.wait = Math.min(this.wait, 16);
+      } else {
+         this.scroll = this.target;
+      }
+
+      Graphics2D g = Ui.graphics(img);
+      g.setComposite(AlphaComposite.Clear);
+      g.fillRect(0, 0, 540, 960);
+      g.setComposite(AlphaComposite.SrcOver);
+      String var3 = this.view();
+      switch (var3) {
+         case "lock":
+            this.lock(g);
+            break;
+         case "home":
+            this.start(g);
+            break;
+         case "messages":
+            this.messages(g);
+            break;
+         case "thread":
+            this.thread(g);
+            break;
+         case "people":
+            this.people(g);
+            break;
+         case "camera":
+            this.camera(g);
+            break;
+         case "gallery":
+            this.gallery(g);
+            break;
+         case "photo":
+            this.photo(g);
+            break;
+         case "settings":
+            this.settings(g);
+            break;
+         case "ringing":
+            this.ringing(g);
+            break;
+         case "on":
+            this.talking(g);
+            break;
+         default:
+            this.calling(g);
+      }
+
+      g.dispose();
+   }
+
+   private String at(int x, int y) {
+      for (int i = this.hits.size() - 1; i >= 0; i--) {
+         if (this.hits.get(i).area.contains(x, y)) {
+            return this.hits.get(i).id;
+         }
+      }
+
+      return "";
+   }
+
+   private int hot(String id, double x, double y, double w, double h, Runnable act) {
+      this.hits.add(new Phone.Hit(id, new java.awt.geom.Rectangle2D.Double(x, y, w, h), act));
+      return id.equals(this.over) && (this.down.isEmpty() || this.down.equals(id)) ? (this.down.equals(id) ? 2 : 1) : 0;
+   }
+
+   private void click(Runnable act) {
+      this.host.sound("click");
+      act.run();
+   }
+
+   private void button(Graphics2D g, String id, String icon, double cx, double cy, double r, Color c, Color ink, Runnable act) {
+      int s = this.hot(id, cx - r, cy - r, r * 2.0, r * 2.0, () -> this.click(act));
+      double k = s == 1 ? 1.07 : (s == 2 ? 0.93 : 1.0);
+      boolean light = c.getRed() + c.getGreen() + c.getBlue() > 600;
+      Color b = s == 0 ? c : (s == 1 && !light ? shade(c, Color.WHITE, 0.16) : shade(c, Color.BLACK, s == 1 ? 0.08 : 0.2));
+      Ui.fill(g, Ui.circle(cx, cy, r * k), b);
+      Icons.draw(g, icon, cx, cy, r * 1.04 * k, ink);
+   }
+
+   private static Color shade(Color c, Color with, double t) {
+      Color m = Ui.mix(c, with, t);
+      return new Color(
+         m.getRed(),
+         m.getGreen(),
+         m.getBlue(),
+         c.getAlpha() == 0 ? (with == Color.BLACK ? (int)(255.0 * t) : 40) : Math.min(255, c.getAlpha() + (c.getAlpha() < 255 ? 40 : 0))
+      );
+   }
+
+   private void status(Graphics2D g, Color c) {
+      Ui.text(g, time(this.now), 102.0, 45.0, 2, 24.0, c, 1);
+
+      for (int i = 0; i < 4; i++) {
+         Ui.fill(g, Ui.round(380.0 + i * 5.6, 41 - i * 4, 4.0, 6 + i * 4, 1.0), this.host.me() == null && i > 0 ? Ui.alpha(c, 0.3) : c);
+      }
+
+      g.setColor(c);
+      g.setStroke(new BasicStroke(3.2F, 0, 1));
+
+      for (int i = 1; i < 3; i++) {
+         double r = 3.0 + i * 6.6;
+         g.draw(new java.awt.geom.Arc2D.Double(423.0 - r, 46.0 - r, r * 2.0, r * 2.0, 45.0, 90.0, 0));
+      }
+
+      g.fill(new java.awt.geom.Arc2D.Double(417.0, 40.0, 12.0, 12.0, 45.0, 90.0, 2));
+      Ui.fill(g, Ui.round(447.0, 27.0, 43.0, 20.0, 5.5), c);
+      Ui.fill(g, Ui.round(492.0, 33.5, 3.0, 7.0, 1.5), Ui.alpha(c, 0.55));
+   }
+
+   private void foot(Graphics2D g, Color paper) {
+      g.setPaint(new GradientPaint(0.0F, 900.0F, Ui.alpha(paper, 0.0), 0.0F, 930.0F, paper));
+      g.fillRect(0, 900, 540, 60);
+      this.bar(g, Ui.INK);
+   }
+
+   private void bar(Graphics2D g, Color c) {
+      int s = this.hot("bar", 150.0, 926.0, 240.0, 34.0, () -> {
+         if (this.call != null && !this.aside) {
+            this.aside = !this.call.state().equals("ringing");
+         } else {
+            this.home();
+         }
+      });
+      Ui.fill(g, Ui.round(s > 0 ? 174.0 : 180.0, s > 0 ? 941.0 : 942.0, s > 0 ? 192.0 : 180.0, s > 0 ? 9.0 : 7.0, 4.0), c);
+   }
+
+   private void wallpaper(Graphics2D g) {
+      String key = this.host.get("wallpaper", "0");
+      if (!key.equals(this.wallKey) || this.wall == null) {
+         BufferedImage p = null;
+         boolean own = key.length() > 1;
+         if (own) {
+            p = this.host.photo(key);
+         }
+
+         if (!own || p != null || this.wall == null) {
+            this.wall = p != null ? Ui.cover(p, 540, 960) : Walls.paint(own ? 0 : key.charAt(0) - '0');
+            this.soft = Walls.blur(this.wall);
+            this.wallKey = own && p == null ? "" : key;
+         }
+      }
+
+      g.drawImage(this.wall, 0, 0, null);
+   }
+
+   private void glass(Graphics2D g, Shape s, Color tint) {
+      g.setPaint(new TexturePaint(this.soft, new Rectangle(540, 960)));
+      g.fill(s);
+      Ui.fill(g, s, tint);
+      g.setStroke(new BasicStroke(1.2F));
+      g.setColor(new Color(255, 255, 255, 46));
+      g.draw(s);
+   }
+
+   private void notice(BufferedImage img) {
+      long age = this.now - this.noteAt;
+      if (!this.note.isEmpty() && age >= 0L && age <= 3500L) {
+         double in = Math.min(1.0, Math.min(age / 180.0, (3500L - age) / 180.0));
+         this.wait = Math.min(this.wait, in < 1.0 ? 16 : (int)(3320L - age) + 1);
+         Graphics2D g = Ui.graphics(img);
+         List<int[]> lines = Ui.wrap(this.note, 1, 22.0, 400.0);
+         double h = lines.size() * 29 + 28;
+         double w = 0.0;
+         double y = 72.0 - 30.0 * (1.0 - in);
+
+         for (int[] l : lines) {
+            w = Math.max(w, Ui.width(this.note.substring(l[0], l[1]).strip(), 1, 22.0));
+         }
+
+         g.setComposite(AlphaComposite.SrcOver.derive((float)in));
+         Shape s = Ui.round((540.0 - w) / 2.0 - 28.0, y, w + 56.0, h, Math.min(h / 2.0, 30.0));
+         Ui.shadow(g, s, 6.0, 0.12);
+         Ui.fill(g, s, new Color(2500139));
+
+         for (int i = 0; i < lines.size(); i++) {
+            Ui.text(g, this.note.substring(lines.get(i)[0], lines.get(i)[1]).strip(), 270.0, y + 36.0 + i * 29, 1, 22.0, Color.WHITE, 1);
+         }
+
+         g.dispose();
+      }
+   }
+
+   private void lock(Graphics2D g) {
+      this.wallpaper(g);
+      Ui.fill(g, new Rectangle(0, 0, 540, 460), Ui.down(0.0, new Color(0, 0, 0, 90), 460.0, new Color(0, 0, 0, 0)));
+      Ui.fill(g, new Rectangle(0, 700, 540, 260), Ui.down(700.0, new Color(0, 0, 0, 0), 960.0, new Color(0, 0, 0, 100)));
+      this.hot("lock", 0.0, 0.0, 540.0, 960.0, this::unlock);
+      this.status(g, Color.WHITE);
+      Icons.draw(g, "lock", 270.0, 92.0, 28.0, Color.WHITE);
+      Ui.text(g, format("EEEE, MMMM d", this.now), 270.0, 152.0, 1, 25.0, new Color(255, 255, 255, 235), 1);
+      Ui.text(g, time(this.now), 270.0, Ui.block ? 270.0 : 280.0, 2, Ui.block ? 141.0 : 140.0, Color.WHITE, 1);
+      List<Host.Chat> news = this.host.chats().stream().filter(cx -> cx.unread() > 0).limit(3L).toList();
+      double y = 798 - news.size() * 112;
+
+      for (Host.Chat c : news) {
+         int s = this.hot("news" + c.id(), 28.0, y, 484.0, 104.0, () -> {
+            this.unlock();
+            this.back.push(START);
+            this.change(new Phone.Page("thread", c.id()));
+         });
+         this.glass(g, Ui.round(28.0, y, 484.0, 104.0, 30.0), new Color(255, 255, 255, s == 2 ? 190 : (s == 1 ? 165 : 138)));
+         Ui.face(g, this.host.head(c.id()), c.name(), 46.0, y + 20.0, 64.0);
+         Ui.text(g, Ui.fit(c.name(), 2, 23.0, 260.0), 128.0, y + 45.0, 2, 23.0, Ui.INK, 0);
+         Ui.text(g, this.ago(c.time()), 490.0, y + 44.0, 0, 19.0, new Color(3881794), 2);
+         Ui.text(g, Ui.fit(c.last(), 0, 21.5, 320.0), 128.0, y + 76.0, 0, 21.5, new Color(2302760), 0);
+         if (c.unread() > 1) {
+            this.badge(g, 474.0, y + 70.0, c.unread());
+         }
+
+         y += 112.0;
+      }
+
+      boolean quiet = this.host.get("quiet", "off").equals("on");
+      this.glassButton(g, "quiet", quiet ? "belloff" : "bell", 92.0, quiet, () -> {
+         this.host.set("quiet", quiet ? "off" : "on");
+         this.note(quiet ? "Banners are on" : "Banners are off");
+      });
+      this.glassButton(g, "cam", "camera", 448.0, false, () -> {
+         this.unlock();
+         this.back.push(START);
+         this.change(new Phone.Page("camera", ""));
+      });
+      Ui.text(g, "Click to open", 270.0, 872.0, 1, 21.0, new Color(255, 255, 255, 215), 1);
+      Ui.fill(g, Ui.round(180.0, 942.0, 180.0, 7.0, 3.5), Color.WHITE);
+   }
+
+   private void glassButton(Graphics2D g, String id, String icon, double cx, boolean on, Runnable act) {
+      int s = this.hot(id, cx - 42.0, 822.0, 84.0, 84.0, () -> this.click(act));
+      double r = s == 1 ? 44.0 : (s == 2 ? 38.0 : 41.0);
+      this.glass(g, Ui.circle(cx, 864.0, r), on ? new Color(255, 255, 255, 235) : new Color(20, 20, 26, s == 0 ? 90 : 130));
+      Icons.draw(g, icon, cx, 864.0, 36.0, on ? Ui.INK : Color.WHITE);
+   }
+
+   private void start(Graphics2D g) {
+      this.wallpaper(g);
+      Ui.fill(g, new Rectangle(0, 0, 540, 120), Ui.down(0.0, new Color(0, 0, 0, 60), 120.0, new Color(0, 0, 0, 0)));
+      this.status(g, Color.WHITE);
+      int green = 5233768;
+      int low = 2275397;
+      int unread = this.host.chats().stream().mapToInt(Host.Chat::unread).sum();
+      this.app(g, "people", "People", 0, 141.0, 14263660, 11959363, 0, () -> this.go("people", "", "zoom"));
+      this.app(g, "camera", "Camera", 1, 141.0, 15592945, 13224658, 0, () -> this.go("camera", "", "zoom"));
+      this.app(g, "picture", "Photos", 2, 141.0, 16751173, 15755050, 0, () -> this.go("gallery", "", "zoom"));
+      this.app(g, "person", "Selfie", 3, 141.0, 4934742, 1908002, 0, () -> {
+         this.go("camera", "", "zoom");
+         this.host.cam(Host.Cam.SELFIE);
+      });
+      this.app(g, "brush", "Wallpaper", 0, 268.0, 11893759, 6962664, 0, () -> this.go("settings", "", "zoom"));
+      this.app(g, "case", "Case", 1, 268.0, 15881307, 12391968, 0, () -> this.go("settings", "case", "zoom"));
+      this.app(g, "bell", "Sound", 2, 268.0, 16765773, 15901463, 0, () -> this.go("settings", "sound", "zoom"));
+      this.glass(g, Ui.round(17.0, 809.0, 506.0, 125.0, 36.0), new Color(255, 255, 255, 84));
+      this.app(g, "phone", "", 0, 871.0, green, low, 0, () -> this.go("people", "", "zoom"));
+      this.app(g, "gear", "", 1, 871.0, 8290700, 5658979, 0, () -> this.go("settings", "", "zoom"));
+      this.app(g, "dots", "", 2, 871.0, green, low, unread, () -> this.go("messages", "", "zoom"));
+      this.app(g, "video", "", 3, 871.0, green, low, 0, () -> this.go("people", "", "zoom"));
+      this.pill(g);
+      this.bar(g, Color.WHITE);
+   }
+
+   private void app(Graphics2D g, String icon, String label, int col, double cy, int top, int low, int count, Runnable act) {
+      double cx = 87.5 + col * 121.7;
+      int s = this.hot("app" + icon, cx - 50.0, cy - 50.0, 100.0, label.isEmpty() ? 100.0 : 124.0, () -> this.click(act));
+      double size = 90.0 * (s == 1 ? 1.06 : (s == 2 ? 0.94 : 1.0));
+      Shape q = Ui.squircle(cx, cy, size);
+      Ui.shadow(g, q, 2.4, 0.05);
+      Ui.fill(g, q, Ui.down(cy - 46.0, new Color(top), cy + 46.0, new Color(low)));
+      if (s == 2) {
+         Ui.fill(g, q, new Color(0, 0, 0, 60));
+      }
+
+      AffineTransform old = g.getTransform();
+      g.translate(cx, cy);
+      g.scale(size / 90.0, size / 90.0);
+      switch (icon) {
+         case "picture":
+            photos(g);
+            break;
+         case "camera":
+            Icons.draw(g, "camera", 0.0, -2.0, 64.0, new Color(2368811));
+            Ui.fill(g, Ui.circle(0.0, 1.2, 14.5), new Color(855570));
+            Ui.fill(g, Ui.circle(0.0, 1.2, 10.0), Ui.down(-9.0, new Color(6067145), 11.0, new Color(1781066)));
+            Ui.fill(g, Ui.circle(-3.4, -2.6, 2.8), new Color(255, 255, 255, 210));
+            break;
+         case "people":
+            Ui.fill(g, Ui.round(-23.0, -31.0, 46.0, 62.0, 4.0), new Color(16513783));
+            int[] tab = new int[]{14964556, 4171744, 4634722, 15776058};
+
+            for (int i = 0; i < 4; i++) {
+               Ui.fill(g, Ui.round(24.0, -28 + i * 14, 8.0, 12.0, 2.0), new Color(tab[i]));
+            }
+
+            int[][] face = new int[][]{
+               {-14, -23, 28, 28, 14130292},
+               {-14, -23, 28, 8, 4861212},
+               {-10, -11, 7, 4, 16777215},
+               {3, -11, 7, 4, 16777215},
+               {-6, -11, 3, 4, 3625103},
+               {3, -11, 3, 4, 3625103},
+               {-6, -3, 12, 4, 8012849},
+               {-14, 12, 28, 3, 11119022},
+               {-14, 19, 19, 3, 13027018}
+            };
+
+            for (int[] r : face) {
+               Ui.fill(g, new Rectangle(r[0], r[1], r[2], r[3]), new Color(r[4]));
+            }
+            break;
+         default:
+            Icons.draw(g, icon, 0.0, 0.0, 56.0, Color.WHITE);
+      }
+
+      g.setTransform(old);
+      if (!label.isEmpty()) {
+         Ui.text(g, label, cx, cy + 65.5, 0, 18.5, new Color(0, 0, 0, 110), 1);
+         Ui.text(g, label, cx, cy + 64.0, 0, 18.5, Color.WHITE, 1);
+      }
+
+      if (count > 0) {
+         this.badge(g, cx + 38.0, cy - 38.0, count);
+      }
+   }
+
+   private static void photos(Graphics2D g) {
+      AffineTransform old = g.getTransform();
+      g.rotate(-0.17);
+      Ui.fill(g, Ui.round(-31.0, -27.0, 50.0, 40.0, 4.0), Color.WHITE);
+      Ui.fill(g, Ui.round(-27.0, -23.0, 42.0, 32.0, 2.0), new Color(4095952));
+      g.setTransform(old);
+      g.rotate(0.09);
+      Ui.shadow(g, Ui.round(-22.0, -14.0, 54.0, 43.0, 4.0), 1.4, 0.12);
+      Ui.fill(g, Ui.round(-22.0, -14.0, 54.0, 43.0, 4.0), Color.WHITE);
+      g.clip(new Rectangle(-18, -10, 46, 35));
+      Ui.fill(g, new Rectangle(-18, -10, 46, 35), Ui.down(-10.0, new Color(5223669), 25.0, new Color(13495291)));
+      Ui.fill(g, Ui.circle(17.0, -1.0, 5.0), new Color(16765503));
+      Ui.fill(g, Ui.circle(-6.0, 34.0, 22.0), new Color(4042851));
+      Ui.fill(g, Ui.circle(24.0, 38.0, 23.0), new Color(2788432));
+      g.setClip(null);
+      g.setTransform(old);
+   }
+
+   private void badge(Graphics2D g, double cx, double cy, int n) {
+      String s = n > 99 ? "99+" : String.valueOf(n);
+      double w = Math.max(32.0, Ui.width(s, 2, 19.0) + 18.0);
+      Ui.fill(g, Ui.round(cx - w / 2.0, cy - 16.0, w, 32.0, 16.0), Ui.RED);
+      Ui.text(g, s, cx, cy + 7.0, 2, 19.0, Color.WHITE, 1);
+   }
+
+   private void pill(Graphics2D g) {
+      if (this.call != null && this.aside) {
+         String s = Ui.fit(this.call.state().equals("on") ? "Back to the call" : "Calling " + this.call.name(), 2, 19.0, 210.0);
+         double w = Ui.width(s, 2, 19.0) + 36.0;
+         int hot = this.hot("backtocall", 252.0 - w / 2.0, 20.0, w, 34.0, () -> {
+            this.keep("fade");
+            this.aside = false;
+         });
+         Ui.fill(g, Ui.round(252.0 - w / 2.0, 20.0, w, 34.0, 17.0), hot > 0 ? new Color(1806142) : new Color(2073928));
+         Ui.text(g, s, 252.0, 43.0, 2, 19.0, Color.WHITE, 1);
+      }
+   }
+
+   private void title(Graphics2D g, String s, Color paper) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 134), paper);
+      this.status(g, Ui.INK);
+      this.pill(g);
+      int hot = this.hot("back", 6.0, 70.0, 56.0, 60.0, () -> this.click(this::back));
+      if (hot > 0) {
+         Ui.fill(g, Ui.circle(32.0, 100.0, 26.0), new Color(0, 0, 0, hot == 2 ? 36 : 18));
+      }
+
+      Icons.draw(g, "back", 30.0, 100.0, 32.0, Ui.BLUE);
+      Ui.text(g, s, 70.0, 112.0, 2, 34.0, Ui.INK, 0);
+   }
+
+   private void lines(Graphics2D g, double height, double top, double bottom) {
+      this.most = height - (bottom - top);
+      this.target = Math.clamp(this.target, 0.0, Math.max(0.0, this.most));
+      if (!(this.most <= 0.0) && this.now - this.scrolled <= 900L) {
+         this.wait = Math.min(this.wait, (int)(901L - this.now + this.scrolled));
+         double h = Math.max(50.0, (bottom - top) * (bottom - top) / height);
+         double y = top + 4.0 + (bottom - top - h - 8.0) * Math.clamp(this.scroll / this.most, 0.0, 1.0);
+         if (this.view().equals("thread")) {
+            y = top + bottom - h - y;
+         }
+
+         Ui.fill(g, Ui.round(531.0, y, 5.0, h, 2.5), new Color(0, 0, 0, 60));
+      }
+   }
+
+   private void messages(Graphics2D g) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
+      List<Host.Chat> chats = this.host.chats();
+      double y = 138.0 - this.scroll;
+
+      for (Host.Chat c : chats) {
+         if (y > 40.0 && y < 960.0) {
+            int s = this.hot("chat" + c.id(), 0.0, y, 540.0, 98.0, () -> this.go("thread", c.id(), "push"));
+            if (s > 0) {
+               Ui.fill(g, new java.awt.geom.Rectangle2D.Double(0.0, y, 540.0, 98.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
+            }
+
+            Ui.face(g, this.host.head(c.id()), c.name(), 28.0, y + 15.0, 68.0);
+            if (c.online()) {
+               online(g, 92.0, y + 80.0, Color.WHITE);
+            }
+
+            Ui.text(g, Ui.fit(c.name(), 2, 24.0, 270.0), 116.0, y + 43.0, 2, 24.0, Ui.INK, 0);
+            Ui.text(g, this.ago(c.time()), 512.0, y + 42.0, 0, 19.0, c.unread() > 0 ? Ui.BLUE : Ui.GREY, 2);
+            String last = c.last().matches("[0-9a-f]{32,40}") ? "Photo" : c.last();
+            Ui.text(
+               g,
+               Ui.fit((c.mine() ? "You: " : "") + last, c.unread() > 0 ? 1 : 0, 21.5, c.unread() > 0 ? 330.0 : 390.0),
+               116.0,
+               y + 75.0,
+               c.unread() > 0 ? 1 : 0,
+               21.5,
+               c.unread() > 0 ? Ui.INK : Ui.GREY,
+               0
+            );
+            if (c.unread() > 0) {
+               String n = c.unread() > 99 ? "99+" : String.valueOf(c.unread());
+               double w = Math.max(30.0, Ui.width(n, 2, 18.0) + 16.0);
+               Ui.fill(g, Ui.round(512.0 - w, y + 54.0, w, 30.0, 15.0), Ui.BLUE);
+               Ui.text(g, n, 512.0 - w / 2.0, y + 75.5, 2, 18.0, Color.WHITE, 1);
+            }
+
+            Ui.fill(g, new java.awt.geom.Rectangle2D.Double(116.0, y + 97.0, 424.0, 1.0), Ui.LINE);
+         }
+
+         y += 98.0;
+      }
+
+      if (chats.isEmpty()) {
+         this.empty(g, "message", "No messages yet", "Click the pen to write to someone.");
+      }
+
+      this.lines(g, chats.size() * 98 + 60, 134.0, 960.0);
+      this.title(g, "Messages", Color.WHITE);
+      this.button(g, "new", "write", 490.0, 100.0, 27.0, new Color(15660287), Ui.BLUE, () -> this.go("people", "", "push"));
+      this.foot(g, Color.WHITE);
+   }
+
+   private void empty(Graphics2D g, String icon, String a, String b) {
+      Icons.draw(g, icon, 270.0, 410.0, 90.0, new Color(13027022));
+      Ui.text(g, a, 270.0, 500.0, 2, 27.0, Ui.INK, 1);
+      Ui.text(g, b, 270.0, 536.0, 0, 21.0, Ui.GREY, 1);
+   }
+
+   private static void online(Graphics2D g, double x, double y, Color paper) {
+      Ui.fill(g, Ui.circle(x, y, 11.0), paper);
+      Ui.fill(g, Ui.circle(x, y, 7.5), Ui.GREEN);
+   }
+
+   private String[] who(String id) {
+      for (Host.Chat c : this.host.chats()) {
+         if (c.id().equals(id)) {
+            return new String[]{c.name(), c.online() ? "online" : ""};
+         }
+      }
+
+      for (Host.Person p : this.host.people()) {
+         if (p.id().equals(id)) {
+            return new String[]{p.name(), p.online() ? "online" : ""};
+         }
+      }
+
+      return new String[]{id, ""};
+   }
+
+   private void thread(Graphics2D g) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
+      String id = this.page.arg;
+      String[] who = this.who(id);
+      Phone.Field f = this.field();
+      String s = f.s.toString();
+      double fx = 70.0;
+      double fw = 452.0;
+      List<int[]> rows = Ui.wrap(s, 0, 23.5, fw - 118.0);
+      int row = 0;
+
+      for (int i = 0; i < rows.size(); i++) {
+         if (f.caret >= rows.get(i)[0]) {
+            row = i;
+         }
+      }
+
+      int show = Math.min(5, rows.size());
+      int first = Math.clamp(row - show + 1L, 0, rows.size() - show);
+      double fh = show * 25.0 + 20.0;
+      double bottom = 914.0 - fh - 14.0 - (this.quick ? 54 : 0);
+      List<Host.Line> lines = this.host.lines(id);
+      double top = 168.0;
+      double total = 18.0;
+      if (lines != null) {
+         double[] size = new double[lines.size()];
+
+         for (int ix = size.length - 1; ix >= 0; ix--) {
+            total += size[ix] = this.height(lines, ix, who[0]);
+         }
+
+         g.clip(new java.awt.geom.Rectangle2D.Double(0.0, 0.0, 540.0, bottom));
+         double y = total < bottom - top ? top + total - 9.0 : bottom - 9.0 + this.scroll;
+
+         for (int ix = size.length - 1; ix >= 0; ix--) {
+            y -= size[ix];
+            if (y < bottom && y + size[ix] > 120.0) {
+               this.bubble(g, lines, ix, y, who[0]);
+            }
+         }
+
+         if (lines.isEmpty()) {
+            Ui.text(g, "Say hello to " + Ui.fit(who[0], 0, 22.0, 240.0), 270.0, 500.0, 0, 22.0, Ui.GREY, 1);
+         }
+
+         this.lines(g, total, top, bottom);
+         g.setClip(null);
+      } else {
+         Ui.text(g, "Loading…", 270.0, 500.0, 0, 22.0, Ui.GREY, 1);
+      }
+
+      Color paper = new Color(16382459);
+      Color link = new Color(681696);
+      Ui.fill(g, new Rectangle(0, 0, 540, 165), paper);
+      Ui.fill(g, new Rectangle(0, 165, 540, 2), Ui.LINE);
+      this.status(g, Ui.INK);
+      this.pill(g);
+      int hot = this.hot("back", 4.0, 72.0, 56.0, 58.0, () -> this.click(this::back));
+      if (hot > 0) {
+         Ui.fill(g, Ui.circle(30.0, 101.0, 25.0), new Color(0, 0, 0, hot == 2 ? 36 : 18));
+      }
+
+      Icons.draw(g, "back", 28.0, 101.0, 33.0, link);
+      Ui.face(g, this.host.head(id), who[0], 239.0, 68.0, 61.0);
+      if (!who[1].isEmpty()) {
+         online(g, 291.0, 119.0, paper);
+      }
+
+      String name = Ui.fit(who[0], 0, 18.5, 270.0);
+      Ui.text(g, name, 270.0, 149.0, 0, 18.5, Ui.INK, 1);
+      Color way = this.host.noCalls() == null ? link : new Color(11053232);
+      Color none = new Color(0, 0, 0, 0);
+      this.button(g, "vcall", "camera", 435.0, 101.0, 27.0, none, way, () -> this.dial(id, true));
+      this.button(g, "call", "phone", 497.0, 101.0, 27.0, none, way, () -> this.dial(id, false));
+      Ui.fill(g, new java.awt.geom.Rectangle2D.Double(0.0, bottom, 540.0, 960.0 - bottom), Color.WHITE);
+      Ui.fill(g, new java.awt.geom.Rectangle2D.Double(0.0, bottom, 540.0, 2.0), Ui.LINE);
+      double fy = 914.0 - fh;
+      double mid = 891.5;
+      if (this.quick) {
+         String[] say = new String[]{":)", "<3", "xD", ":(", "o/", "gg", "ok"};
+
+         for (int ixx = 0; ixx < say.length; ixx++) {
+            String q = say[ixx];
+            int h = this.hot("say" + ixx, 18.0 + ixx * 72.5, bottom + 13.0, 66.0, 40.0, () -> this.click(() -> this.type(q + " ")));
+            Ui.fill(g, Ui.round(18.0 + ixx * 72.5, bottom + 13.0, 66.0, 40.0, 20.0), h == 2 ? new Color(13224400) : (h == 1 ? new Color(14342880) : Ui.SOFT));
+            Ui.text(g, q, 51.0 + ixx * 72.5, bottom + 40.0, 0, 23.5, Ui.INK, 1);
+         }
+      }
+
+      this.button(g, "smile", "smile", 38.0, mid, 20.0, new Color(15856116), new Color(5000276), () -> this.quick = !this.quick);
+      Shape box = Ui.round(fx, fy, fw, fh, 22.5);
+      this.hot("field", fx, fy, fw, fh, () -> this.caret(f, rows, first, fx + 18.0, fy));
+      Ui.fill(g, box, Color.WHITE);
+      g.setStroke(new BasicStroke(2.0F));
+      g.setColor(this.over.equals("field") ? new Color(9079444) : new Color(12171712));
+      g.draw(box);
+
+      for (int ixx = 0; ixx < show; ixx++) {
+         int[] r = rows.get(first + ixx);
+         double ty = fy + 30.0 + ixx * 25.0;
+         Ui.text(g, s.substring(r[0], r[1]), fx + 18.0, ty, 0, 23.5, Ui.INK, 0);
+         if (first + ixx == row && this.focus && this.now / 530L % 2L == 0L) {
+            double cx = fx + 18.0 + Ui.width(s.substring(r[0], Math.min(f.caret, r[1])), 0, 23.5);
+            Ui.fill(g, new java.awt.geom.Rectangle2D.Double(Math.round(cx), ty - 19.0, 2.0, 24.0), Ui.BLUE);
+         }
+      }
+
+      if (s.isEmpty()) {
+         Ui.text(g, "Text Message", fx + 22.0, fy + 30.0, 0, 23.5, new Color(8750477), 0);
+      }
+
+      if (this.focus) {
+         this.wait = Math.min(this.wait, (int)(530L - this.now % 530L));
+      }
+
+      this.button(g, "pic", "picture", 451.0, mid, 19.0, none, new Color(3947588), () -> this.go("gallery", id, "push"));
+      boolean ready = !s.isBlank();
+      this.button(g, "send", "up", 497.0, mid, 17.0, ready ? Ui.BLUE : new Color(15000809), ready ? Color.WHITE : new Color(6974067), this::send);
+      this.bar(g, Ui.INK);
+   }
+
+   private void caret(Phone.Field f, List<int[]> rows, int first, double x0, double y0) {
+      this.focus = true;
+      int[] r = rows.get(Math.clamp(first + (long)((this.my - y0 - 10.0) / 25.0), 0, rows.size() - 1));
+      int best = r[0];
+
+      for (int i = r[0]; i <= Math.min(r[1], f.s.length()); i++) {
+         if (Math.abs(x0 + Ui.width(f.s.substring(r[0], i), 0, 23.5) - this.mx) < Math.abs(x0 + Ui.width(f.s.substring(r[0], best), 0, 23.5) - this.mx)) {
+            best = i;
+         }
+      }
+
+      f.caret = best;
+   }
+
+   private List<int[]> rows(String s) {
+      return this.wraps.computeIfAbsent(s, k -> Ui.wrap(k, 0, 23.5, 344.0));
+   }
+
+   private static boolean day(List<Host.Line> l, int i) {
+      return i == 0 || l.get(i).time() - l.get(i - 1).time() > 3600000L;
+   }
+
+   private static boolean ends(List<Host.Line> l, int i) {
+      return i == l.size() - 1
+         || day(l, i + 1)
+         || l.get(i + 1).mine() != l.get(i).mine()
+         || !l.get(i + 1).from().equals(l.get(i).from())
+         || !l.get(i + 1).kind().equals(l.get(i).kind());
+   }
+
+   private double height(List<Host.Line> l, int i, String chat) {
+      Host.Line x = l.get(i);
+      String var7 = x.kind();
+
+      double h = switch (var7) {
+         case "p" -> old(x.text()) ? 39.0 : 384.0;
+         case "c" -> 39.0;
+         default -> this.rows(x.text()).size() * 25.0 + 14.0;
+      };
+      return h + (day(l, i) ? 41 : 0) + (named(l, i, chat) ? 24 : 0) + (!ends(l, i) || i + 1 < l.size() && day(l, i + 1) ? 6 : 15);
+   }
+
+   private static boolean named(List<Host.Line> l, int i, String chat) {
+      Host.Line x = l.get(i);
+      return !x.mine() && !x.from().equals(chat) && (i == 0 || day(l, i) || !l.get(i - 1).from().equals(x.from()));
+   }
+
+   private static boolean old(String photo) {
+      return photo.length() == 40;
+   }
+
+   private void bubble(Graphics2D g, List<Host.Line> l, int i, double y, String chat) {
+      Host.Line x = l.get(i);
+      if (day(l, i)) {
+         String d = this.date(x.time()) + " ";
+         String t = time(x.time());
+         double w = Ui.width(d, 2, 18.0) + Ui.width(t, 0, 18.0);
+         Ui.text(g, d, (540.0 - w) / 2.0, y + 26.0, 2, 18.0, new Color(6184550), 0);
+         Ui.text(g, t, (540.0 + w) / 2.0, y + 26.0, 0, 18.0, new Color(7829375), 2);
+         y += 41.0;
+      }
+
+      if (named(l, i, chat)) {
+         Ui.text(g, Ui.fit(x.from(), 0, 17.5, 300.0), 37.0, y + 17.0, 0, 17.5, Ui.GREY, 0);
+         y += 24.0;
+      }
+
+      if (x.kind().equals("p") && !old(x.text())) {
+         double w = 216.0;
+         double h = 384.0;
+         double px = x.mine() ? 519.0 - w : 22.0;
+         BufferedImage p = this.small(x.text(), 216, 384);
+         int s = this.hot("photo" + i, px, y, w, h, p == null ? null : () -> this.go("photo", x.text(), "zoom"));
+         if (p == null) {
+            Ui.fill(g, Ui.round(px, y, w, h, 14.0), Ui.SOFT);
+            Icons.draw(g, "picture", px + w / 2.0, y + h / 2.0, 52.0, new Color(11842749));
+         } else {
+            Ui.picture(g, p, px, y, w, h, 14.0);
+         }
+
+         if (s > 0) {
+            Ui.fill(g, Ui.round(px, y, w, h, 14.0), new Color(255, 255, 255, 34));
+         }
+      } else {
+         boolean mine = x.mine();
+         boolean call = x.kind().equals("c");
+         boolean text = x.kind().equals("t");
+         boolean missed = call && x.text().startsWith("Missed");
+         String sx = text ? x.text() : (call ? x.text() : "Old photo");
+         List<int[]> rows = text ? this.rows(sx) : List.of(new int[]{0, sx.length()});
+         double wx = 0.0;
+         double hx = rows.size() * 25.0 + 14.0;
+         double pad = text ? 0.0 : 32.0;
+
+         for (int[] r : rows) {
+            wx = Math.max(wx, Ui.width(sx.substring(r[0], r[1]).stripTrailing(), 0, 23.5));
+         }
+
+         wx = Math.max(48.0, wx + 32.0 + pad);
+         double bx = mine ? 519.0 - wx : 22.0;
+         Color c = !text ? new Color(15790324) : new Color(15000808);
+         Color ink = !text ? (missed ? Ui.RED : new Color(4539725)) : (mine ? Color.WHITE : Ui.INK);
+         Area a = new Area(Ui.round(bx, y, wx, hx, Math.min(hx / 2.0, 19.5)));
+         if (ends(l, i) && text) {
+            a.add(new Area(tail(mine ? bx + wx : bx, y + hx, mine ? 1 : -1)));
+         }
+
+         Ui.fill(g, a, (Paint)(text && mine ? new GradientPaint(0.0F, 170.0F, new Color(2854391), 0.0F, 850.0F, new Color(26606)) : c));
+         if (!text) {
+            Icons.draw(g, call ? "phone" : "picture", bx + 28.0, y + hx / 2.0, 23.0, ink);
+         }
+
+         for (int k = 0; k < rows.size(); k++) {
+            Ui.text(g, sx.substring(rows.get(k)[0], rows.get(k)[1]).stripTrailing(), bx + 16.0 + pad, y + 7.0 + 19.5 + k * 25.0, 0, 23.5, ink, 0);
+         }
+      }
+   }
+
+   private static Shape tail(double x, double y, int dir) {
+      Path2D p = new java.awt.geom.Path2D.Double();
+      p.moveTo(x, y - 20.0);
+      p.curveTo(x, y - 10.0, x + dir * 2, y - 5.0, x + dir * 7, y);
+      p.lineTo(x - dir * 20, y);
+      p.lineTo(x - dir * 20, y - 20.0);
+      p.closePath();
+      return p;
+   }
+
+   private BufferedImage small(String photo, int w, int h) {
+      String key = photo + w;
+      BufferedImage s = this.small.get(key);
+      if (s == null) {
+         BufferedImage p = this.host.photo(photo);
+         if (p != null) {
+            this.small.put(key, s = Ui.cover(p, w, h));
+         }
+      }
+
+      return s;
+   }
+
+   private void people(Graphics2D g) {
+      boolean pick = !this.page.arg.isEmpty();
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
+      String find = this.field().s.toString().strip().toLowerCase();
+      List<Host.Person> all = this.host
+         .people()
+         .stream()
+         .filter(p -> p.name().toLowerCase().contains(find))
+         .sorted(Comparator.<Host.Person, Boolean>comparing(p -> !p.online()).thenComparing(p -> p.name().toLowerCase()))
+         .toList();
+      double y = 206.0 - this.scroll;
+
+      for (Host.Person p : all) {
+         if (y > 120.0 && y < 960.0) {
+            int s = this.hot("man" + p.id(), 0.0, y, 540.0, 90.0, () -> {
+               if (pick) {
+                  this.host.sendPhoto(p.id(), this.page.arg);
+                  this.note("Photo sent to " + p.name());
+                  this.back();
+               } else {
+                  this.go("thread", p.id(), "push");
+               }
+            });
+            if (s > 0) {
+               Ui.fill(g, new java.awt.geom.Rectangle2D.Double(0.0, y, 540.0, 90.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
+            }
+
+            Ui.face(g, this.host.head(p.id()), p.name(), 28.0, y + 13.0, 64.0);
+            if (p.online()) {
+               online(g, 88.0, y + 74.0, Color.WHITE);
+            }
+
+            Ui.text(g, Ui.fit(p.name(), 2, 24.0, 230.0), 112.0, y + 41.0, 2, 24.0, Ui.INK, 0);
+            Ui.text(g, p.online() ? "online" : "offline", 112.0, y + 69.0, 0, 19.5, p.online() ? new Color(2068290) : Ui.GREY, 0);
+            if (!pick && this.host.noCalls() == null && p.online()) {
+               this.button(g, "pc" + p.id(), "phone", 416.0, y + 45.0, 28.0, new Color(15333613), new Color(2073928), () -> this.dial(p.id(), false));
+               this.button(g, "pv" + p.id(), "video", 486.0, y + 45.0, 28.0, new Color(15397631), Ui.BLUE, () -> this.dial(p.id(), true));
+            }
+
+            Ui.fill(g, new java.awt.geom.Rectangle2D.Double(112.0, y + 89.0, 428.0, 1.0), Ui.LINE);
+         }
+
+         y += 90.0;
+      }
+
+      if (all.isEmpty()) {
+         this.empty(g, "people", find.isEmpty() ? "Nobody here yet" : "Nobody found", find.isEmpty() ? "Other players appear here." : "Try another name.");
+      }
+
+      this.lines(g, all.size() * 90 + 60, 202.0, 960.0);
+      this.title(g, pick ? "Send to" : "People", Color.WHITE);
+      Ui.fill(g, new Rectangle(0, 134, 540, 68), Color.WHITE);
+      int sx = this.hot("field", 28.0, 138.0, 484.0, 52.0, () -> this.focus = true);
+      Ui.fill(g, Ui.round(28.0, 138.0, 484.0, 52.0, 26.0), sx > 0 ? new Color(15132395) : new Color(15658738));
+      Icons.draw(g, "search", 58.0, 164.0, 24.0, Ui.GREY);
+      String t = this.field().s.toString();
+      double tw = Math.min(Ui.width(t, 0, 23.0), 390.0);
+      g.setClip(new Rectangle(82, 138, 404, 52));
+      Ui.text(g, t, 84.0 + tw, 173.0, 0, 23.0, Ui.INK, 2);
+      g.setClip(null);
+      if (t.isEmpty()) {
+         Ui.text(g, "Search", 88.0, 173.0, 0, 23.0, new Color(7829375), 0);
+      }
+
+      if (this.focus) {
+         this.wait = Math.min(this.wait, (int)(530L - this.now % 530L));
+         if (this.now / 530L % 2L == 0L) {
+            Ui.fill(g, new java.awt.geom.Rectangle2D.Double(84.0 + tw - Ui.width(t.substring(this.field().caret), 0, 23.0), 153.0, 2.0, 24.0), Ui.BLUE);
+         }
+      }
+
+      this.bar(g, Ui.INK);
+   }
+
+   private void dark(Graphics2D g) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Ui.down(0.0, DARK_TOP, 768.0, DARK_LOW));
+   }
+
+   private void shades(Graphics2D g) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 240), Ui.down(0.0, new Color(0, 0, 0, 135), 240.0, new Color(0, 0, 0, 0)));
+      Ui.fill(g, new Rectangle(0, 560, 540, 400), Ui.down(560.0, new Color(0, 0, 0, 0), 960.0, new Color(0, 0, 0, 175)));
+   }
+
+   private void named(Graphics2D g, String under, double room) {
+      double size = Ui.width(this.call.name(), 2, 36.0) > room ? 24.0 : 36.0;
+      Ui.text(g, Ui.fit(this.call.name(), 2, size, room), 270.0, 133.0, 2, size, Color.WHITE, 1);
+      Ui.text(g, under, 270.0, 168.0, 0, 23.0, new Color(255, 255, 255, 235), 1);
+   }
+
+   private void label(Graphics2D g, String s, double x, double y) {
+      Ui.text(g, s, x, y, 0, 18.5, Color.WHITE, 1);
+   }
+
+   private void ringing(Graphics2D g) {
+      this.dark(g);
+      this.status(g, Color.WHITE);
+      this.named(g, this.call.video() ? "Video call" : "Voice call", 480.0);
+      double beat = this.now % 1600L / 1600.0;
+
+      for (int i = 0; i < 2; i++) {
+         double k = (beat + i * 0.5) % 1.0;
+         double r = 84.0 + 62.0 * k;
+         g.setStroke(new BasicStroke(3.0F));
+         g.setColor(new Color(255, 255, 255, (int)(70.0 * (1.0 - k))));
+         g.draw(Ui.circle(270.0, 400.0, r));
+      }
+
+      this.wait = Math.min(this.wait, 33);
+      this.caller(g);
+      this.button(g, "no", "end", 130.0, 780.0, 45.0, Ui.RED, Color.WHITE, this.host::hangup);
+      this.label(g, "Decline", 130.0, 850.0);
+      this.button(g, "yes", this.call.video() ? "video" : "phone", 410.0, 780.0, 45.0, Ui.GREEN, Color.WHITE, this.host::answer);
+      this.label(g, "Accept", 410.0, 850.0);
+      this.bar(g, Color.WHITE);
+   }
+
+   private void caller(Graphics2D g) {
+      Ui.fill(g, Ui.circle(270.0, 400.0, 89.0), new Color(255, 255, 255, 60));
+      Ui.face(g, this.host.head(this.call.id()), this.call.name(), 186.0, 316.0, 168.0);
+   }
+
+   private void calling(Graphics2D g) {
+      boolean over = this.call.state().equals("ended");
+      boolean film = !over && this.call.video() && this.host.cam() != Host.Cam.OFF;
+      if (film) {
+         this.videos.add(new Phone.Video(true, 0, 0, 540, 960, 0));
+         this.shades(g);
+      } else {
+         this.dark(g);
+      }
+
+      this.status(g, Color.WHITE);
+      if (over) {
+         this.named(g, this.call.why() != null && !this.call.why().isEmpty() ? this.call.why() : "Call ended", 480.0);
+      } else {
+         this.named(g, "Calling" + ".".repeat((int)(this.now / 450L % 4L)), 480.0);
+         this.wait = Math.min(this.wait, (int)(450L - this.now % 450L));
+      }
+
+      if (!film) {
+         this.caller(g);
+      }
+
+      if (!over) {
+         this.tools(g);
+      }
+
+      this.bar(g, Color.WHITE);
+   }
+
+   private void talking(Graphics2D g) {
+      boolean own = this.host.cam() != Host.Cam.OFF;
+      if (this.call.camera()) {
+         this.videos.add(new Phone.Video(false, 0, 0, 540, 960, 0));
+         this.shades(g);
+      } else {
+         this.dark(g);
+         this.caller(g);
+         if (this.call.video()) {
+            Ui.text(g, "Camera is off", 270.0, 530.0, 0, 23.0, new Color(255, 255, 255, 200), 1);
+         }
+      }
+
+      this.status(g, Color.WHITE);
+      long sec = Math.max(0L, this.now - this.call.since()) / 1000L;
+      this.named(
+         g, sec >= 3600L ? "%d:%02d:%02d".formatted(sec / 3600L, sec / 60L % 60L, sec % 60L) : "%02d:%02d".formatted(sec / 60L, sec % 60L), own ? 236.0 : 480.0
+      );
+      this.wait = Math.min(this.wait, 1000 - Math.floorMod(this.now - this.call.since(), 1000));
+      if (this.call.muted()) {
+         String off = Ui.fit(this.call.name(), 0, 19.0, 220.0) + " is muted";
+         double w = Ui.width(off, 0, 19.0) + 52.0;
+         Ui.fill(g, Ui.round((540.0 - w) / 2.0, 184.0, w, 34.0, 17.0), GLASS);
+         Icons.draw(g, "micoff", (540.0 - w) / 2.0 + 22.0, 201.0, 19.0, Color.WHITE);
+         Ui.text(g, off, (540.0 + w) / 2.0 - 15.0, 207.0, 0, 19.0, Color.WHITE, 2);
+      }
+
+      if (own) {
+         int x = 395;
+         int y = 63;
+         int w = 128;
+         int h = 226;
+         this.videos.add(new Phone.Video(true, x, y, w, h, 7));
+         Composite old = g.getComposite();
+         g.setComposite(AlphaComposite.Clear);
+         g.fill(Ui.round(x, y, w, h, 7.0));
+         g.setComposite(old);
+         g.setStroke(new BasicStroke(1.6F));
+         g.setColor(new Color(255, 255, 255, 110));
+         g.draw(Ui.round(x, y, w, h, 7.0));
+      }
+
+      this.tools(g);
+      this.bar(g, Color.WHITE);
+   }
+
+   private void tools(Graphics2D g) {
+      if (!this.away) {
+         boolean mute = this.host.muted();
+         boolean loud = this.host.get("speaker", "on").equals("on");
+         Host.Cam cam = this.host.cam();
+         this.tool(g, 0, "micoff", "mute", mute, () -> this.host.mute(!mute));
+         this.tool(g, 1, loud ? "speaker" : "speakeroff", "speaker", loud, () -> this.host.set("speaker", loud ? "off" : "on"));
+         this.tool(g, 2, "camera", "camera", false, () -> {
+            Host.Cam to = switch (cam) {
+               case GAME -> Host.Cam.SELFIE;
+               case SELFIE -> this.host.hasWebcam() ? Host.Cam.WEBCAM : Host.Cam.OFF;
+               case WEBCAM -> Host.Cam.OFF;
+               case OFF -> Host.Cam.GAME;
+            };
+            this.host.cam(to);
+
+            this.note(switch (to) {
+               case GAME -> "Camera: game view";
+               case SELFIE -> "Camera: selfie";
+               case WEBCAM -> "Camera: webcam";
+               case OFF -> "Camera is off";
+            });
+         });
+         this.tool(g, 3, "flip", "flip", false, () -> this.host.cam(cam == Host.Cam.GAME ? Host.Cam.SELFIE : Host.Cam.GAME));
+         this.tool(g, 4, "message", "message", false, () -> {
+            this.keep("fade");
+            this.aside = true;
+            if (!this.page.equals(new Phone.Page("thread", this.call.id()))) {
+               if (this.page.equals(LOCK)) {
+                  this.page = START;
+               }
+
+               this.back.push(this.page);
+               this.change(new Phone.Page("thread", this.call.id()));
+            }
+         });
+         this.button(g, "end", "end", 270.0, 830.0, 45.0, Ui.RED, Color.WHITE, this.host::hangup);
+         this.label(g, "end", 270.0, 898.0);
+         this.button(g, "quieter", "speaker", 355.0, 830.0, 22.0, new Color(112, 112, 118, 165), Color.WHITE, () -> {
+            int v = this.level() > 80 ? 70 : (this.level() > 50 ? 40 : 100);
+            this.host.set("volume", String.valueOf(v));
+            this.note("Volume " + v + "%");
+         });
+      }
+   }
+
+   private void tool(Graphics2D g, int i, String icon, String label, boolean on, Runnable act) {
+      double x = 70 + i * 100;
+      this.button(g, "tool" + i, icon, x, 690.0, 34.0, on ? Color.WHITE : new Color(112, 112, 118, 165), on ? Ui.INK : Color.WHITE, act);
+      this.label(g, label, x, 748.0);
+   }
+
+   private void camera(Graphics2D g) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.BLACK);
+      int y = 0;
+      int h = 960;
+      Host.Cam cam = this.host.cam();
+      if (cam != Host.Cam.OFF) {
+         this.videos.add(new Phone.Video(true, 0, y, 540, h, 0));
+         g.setComposite(AlphaComposite.Clear);
+         g.fill(new Rectangle(0, y, 540, h));
+         g.setComposite(AlphaComposite.SrcOver);
+         this.shades(g);
+      }
+
+      this.status(g, Color.WHITE);
+      this.button(g, "back", "close", 46.0, 96.0, 24.0, GLASS, Color.WHITE, this::back);
+      List<Host.Cam> modes = this.host.hasWebcam() ? List.of(Host.Cam.GAME, Host.Cam.SELFIE, Host.Cam.WEBCAM) : List.of(Host.Cam.GAME, Host.Cam.SELFIE);
+      double w = 142.0;
+      double x = (540.0 - w * modes.size()) / 2.0;
+      Ui.fill(g, Ui.round(x - 5.0, 742.0, w * modes.size() + 10.0, 58.0, 29.0), new Color(20, 20, 24, 170));
+
+      for (Host.Cam m : modes) {
+         int s = this.hot("mode" + m, x, 747.0, w, 48.0, () -> this.click(() -> this.host.cam(m)));
+         if (m == cam || s > 0) {
+            Ui.fill(g, Ui.round(x, 747.0, w, 48.0, 24.0), m == cam ? Color.WHITE : new Color(255, 255, 255, 50));
+         }
+
+         Ui.text(
+            g, m == Host.Cam.GAME ? "Game view" : (m == Host.Cam.SELFIE ? "Selfie" : "Webcam"), x + w / 2.0, 778.0, 0, 21.5, m == cam ? Ui.INK : Color.WHITE, 1
+         );
+         x += w;
+      }
+
+      List<String> all = this.host.gallery();
+      BufferedImage last = all.isEmpty() ? null : this.small(all.getFirst(), 178, 178);
+      int s = this.hot("last", 52.0, 838.0, 64.0, 64.0, () -> this.click(() -> this.go("gallery", "", "push")));
+      if (last != null) {
+         Ui.picture(g, last, 52.0, 838.0, 64.0, 64.0, 16.0);
+      } else {
+         Ui.fill(g, Ui.round(52.0, 838.0, 64.0, 64.0, 16.0), new Color(2763312));
+         Icons.draw(g, "picture", 84.0, 870.0, 32.0, new Color(12105920));
+      }
+
+      if (s > 0) {
+         Ui.fill(g, Ui.round(52.0, 838.0, 64.0, 64.0, 16.0), new Color(255, 255, 255, 50));
+      }
+
+      s = this.hot("shoot", 225.0, 825.0, 90.0, 90.0, () -> {
+         this.host.sound("shutter");
+         this.host.takePhoto();
+         this.flash = this.now;
+      });
+      g.setStroke(new BasicStroke(5.0F));
+      g.setColor(Color.WHITE);
+      g.draw(Ui.circle(270.0, 870.0, 41.0));
+      Ui.fill(g, Ui.circle(270.0, 870.0, s == 2 ? 29.0 : (s == 1 ? 34.5 : 33.0)), s == 2 ? new Color(13684950) : Color.WHITE);
+      this.button(g, "turn", "flip", 456.0, 870.0, 32.0, GLASS, Color.WHITE, () -> this.host.cam(cam == Host.Cam.GAME ? Host.Cam.SELFIE : Host.Cam.GAME));
+      if (this.now - this.flash < 180L) {
+         Ui.fill(g, new Rectangle(0, y, 540, h), new Color(255, 255, 255, (int)(235.0 * (1.0 - (this.now - this.flash) / 180.0))));
+         this.wait = Math.min(this.wait, 16);
+      }
+
+      this.bar(g, Color.WHITE);
+   }
+
+   private void gallery(Graphics2D g) {
+      boolean pick = !this.page.arg.isEmpty();
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
+      List<String> all = this.host.gallery();
+      double side = 176.0;
+      double gap = 6.0;
+
+      for (int i = 0; i < all.size(); i++) {
+         String p = all.get(i);
+         double x = i % 3 * (side + gap);
+         double y = 138.0 + i / 3 * (side + gap) - this.scroll;
+         if (!(y < -40.0) && !(y > 960.0)) {
+            BufferedImage img = this.small(p, 178, 178);
+            int s = this.hot("shot" + p, x, y, side, side, () -> {
+               if (pick) {
+                  this.host.sendPhoto(this.page.arg, p);
+                  this.host.sound("send");
+                  this.back();
+               } else {
+                  this.go("photo", p, "zoom");
+               }
+            });
+            if (img != null) {
+               Ui.picture(g, img, x, y, side, side, 4.0);
+            } else {
+               Ui.fill(g, Ui.round(x, y, side, side, 4.0), Ui.SOFT);
+            }
+
+            if (s > 0) {
+               Ui.fill(g, Ui.round(x, y, side, side, 4.0), new Color(255, 255, 255, s == 2 ? 110 : 60));
+               if (pick) {
+                  this.button(g, "shot" + p, "send", x + side / 2.0, y + side / 2.0, 27.0, Ui.BLUE, Color.WHITE, this.hits.getLast().act);
+               }
+            }
+         }
+      }
+
+      if (all.isEmpty()) {
+         this.empty(g, "picture", "No photos yet", "Take one with the camera.");
+      }
+
+      this.lines(g, Math.ceil(all.size() / 3.0) * (side + gap) + 60.0, 134.0, 960.0);
+      this.title(g, pick ? "Send a photo" : "Photos", Color.WHITE);
+      this.button(g, "tocam", "camera", 490.0, 100.0, 27.0, new Color(15660287), Ui.BLUE, () -> this.go("camera", "", "zoom"));
+      this.foot(g, Color.WHITE);
+   }
+
+   private void photo(Graphics2D g) {
+      String id = this.page.arg;
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.BLACK);
+      BufferedImage p = this.host.photo(id);
+      if (p != null) {
+         double k = Math.min(540.0 / p.getWidth(), 960.0 / p.getHeight());
+         double w = p.getWidth() * k;
+         double h = p.getHeight() * k;
+         Ui.picture(g, p, (540.0 - w) / 2.0, (960.0 - h) / 2.0, w, h, 0.0);
+      } else {
+         Ui.text(g, "Loading…", 270.0, 500.0, 0, 22.0, Color.WHITE, 1);
+      }
+
+      this.shades(g);
+      this.status(g, Color.WHITE);
+      this.button(g, "back", "back", 46.0, 96.0, 24.0, GLASS, Color.WHITE, this::back);
+      boolean own = this.host.gallery().contains(id);
+      String[] names = own ? new String[]{"Send", "Wallpaper", this.sure.equals(id) ? "Really?" : "Delete"} : new String[]{"Wallpaper"};
+
+      for (int i = 0; i < names.length; i++) {
+         String n = names[i];
+         double x = 270.0 + (i - (names.length - 1) / 2.0) * 150.0;
+         this.button(
+            g,
+            "do" + i,
+            n.equals("Send") ? "send" : (n.equals("Wallpaper") ? "brush" : "trash"),
+            x,
+            850.0,
+            32.0,
+            this.sure.equals(id) && i == 2 ? Ui.RED : GLASS,
+            Color.WHITE,
+            () -> {
+               switch (n) {
+                  case "Send":
+                     this.go("people", id, "push");
+                     break;
+                  case "Wallpaper":
+                     this.host.set("wallpaper", id);
+                     this.note("New wallpaper");
+                     break;
+                  case "Delete":
+                     this.sure = id;
+                     break;
+                  default:
+                     this.host.deletePhoto(id);
+                     this.back();
+               }
+            }
+         );
+         this.label(g, n, x, 906.0);
+      }
+
+      this.bar(g, Color.WHITE);
+   }
+
+   private void settings(Graphics2D g) {
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Ui.PAPER);
+      double top = 138.0 - this.scroll;
+      double y = top;
+      y = this.card(g, "Wallpaper", y, 546.0);
+      String wp = this.host.get("wallpaper", "0");
+
+      for (int i = 0; i < 6; i++) {
+         String k = String.valueOf(i);
+         double x = 48 + i % 3 * 152;
+         double ty = y + 22.0 + i / 3 * 224;
+         BufferedImage t = this.small.get("wall" + i);
+         if (t == null && this.wait > 16) {
+            this.small.put("wall" + i, t = Ui.cover(Walls.paint(i), 140, 210));
+            this.wait = 16;
+         }
+
+         int s = this.hot("wall" + i, x, ty, 140.0, 210.0, () -> this.click(() -> this.host.set("wallpaper", k)));
+         if (t != null) {
+            Ui.picture(g, t, x, ty, 140.0, 210.0, 20.0);
+         } else {
+            Ui.fill(g, Ui.round(x, ty, 140.0, 210.0, 20.0), Ui.SOFT);
+         }
+
+         if (k.equals(wp) || s > 0) {
+            g.setStroke(new BasicStroke(4.5F));
+            g.setColor(k.equals(wp) ? Ui.BLUE : new Color(0, 122, 255, 110));
+            g.draw(Ui.round(x - 1.0, ty - 1.0, 142.0, 212.0, 21.0));
+         }
+
+         if (k.equals(wp)) {
+            Ui.fill(g, Ui.circle(x + 116.0, ty + 186.0, 15.0), Ui.BLUE);
+            Icons.draw(g, "check", x + 116.0, ty + 186.0, 18.0, Color.WHITE);
+         }
+      }
+
+      boolean mine = wp.length() > 1;
+      int o = this.hot("wallown", 24.0, y + 480.0, 492.0, 66.0, () -> this.click(() -> this.go("gallery", "", "push")));
+      if (o > 0) {
+         Ui.fill(g, Ui.round(28.0, y + 484.0, 484.0, 58.0, 18.0), new Color(0, 0, 0, o == 2 ? 26 : 12));
+      }
+
+      Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 467.0, 464.0, 1.0), Ui.LINE);
+      Icons.draw(g, "picture", 62.0, y + 507.0, 28.0, Ui.BLUE);
+      Ui.text(g, mine ? "Your own photo" : "Use your own photo", 90.0, y + 515.0, 0, 22.5, Ui.INK, 0);
+      if (mine) {
+         Icons.draw(g, "check", 480.0, y + 507.0, 25.0, Ui.BLUE);
+      }
+
+      y += 576.0;
+      y = this.card(g, "Case", y, 92.0);
+      String cc = this.host.get("case", "C8161D");
+
+      for (int i = 0; i < CASES.length; i++) {
+         String kx = "%06X".formatted(CASES[i]);
+         double xx = 72.0 + i * 56.5;
+         int sx = this.hot("case" + i, xx - 27.0, y + 19.0, 54.0, 54.0, () -> this.click(() -> this.host.set("case", kx)));
+         Ui.fill(g, Ui.circle(xx, y + 46.0, sx == 1 ? 21.5 : 20.0), new Color(CASES[i]));
+         g.setStroke(new BasicStroke(1.2F));
+         g.setColor(new Color(0, 0, 0, 45));
+         g.draw(Ui.circle(xx, y + 46.0, sx == 1 ? 21.5 : 20.0));
+         if (kx.equalsIgnoreCase(cc)) {
+            g.setStroke(new BasicStroke(3.0F));
+            g.setColor(Ui.BLUE);
+            g.draw(Ui.circle(xx, y + 46.0, 25.5));
+         }
+      }
+
+      y += 122.0;
+      y = this.card(g, "Sound", y, 256.0);
+      this.toggle(g, "Phone sounds", "Ringing, keys and new messages", "sound", "on", y);
+      Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 83.0, 464.0, 1.0), Ui.LINE);
+      this.toggle(g, "Quiet", "No banners for new messages", "quiet", "off", y + 84.0);
+      Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 167.0, 464.0, 1.0), Ui.LINE);
+      int vol = this.level();
+      Icons.draw(g, "speaker", 62.0, y + 212.0, 28.0, Ui.GREY);
+      int sx = this.hot("volume", 75.0, y + 186.0, 360.0, 52.0, null);
+      double vx = 90.0 + 330 * vol / 100.0;
+      Ui.fill(g, Ui.round(90.0, y + 209.0, 330.0, 6.0, 3.0), new Color(14013916));
+      Ui.fill(g, Ui.round(90.0, y + 209.0, Math.max(6.0, vx - 90.0), 6.0, 3.0), Ui.BLUE);
+      Shape knob = Ui.circle(vx, y + 212.0, sx > 0 ? 17.0 : 15.0);
+      Ui.shadow(g, knob, 3.0, 0.07);
+      Ui.fill(g, knob, Color.WHITE);
+      g.setStroke(new BasicStroke(1.4F));
+      g.setColor(new Color(0, 0, 0, 70));
+      g.draw(knob);
+      Ui.text(g, vol + "%", 500.0, y + 219.0, 1, 19.0, Ui.GREY, 2);
+      y += 286.0;
+      y = this.card(g, "Letters", y, 84.0);
+      this.toggle(g, "Block letters", "Letters like in the game", "font", "inter", y);
+      y += 114.0;
+      List<String> mics = this.host.microphones();
+      y = this.card(g, "Microphone", y, Math.max(1, mics.size()) * 66);
+      String mic = this.host.get("microphone", mics.isEmpty() ? "" : mics.getFirst());
+      if (mics.isEmpty()) {
+         Ui.text(g, "No microphone found", 48.0, y + 41.0, 0, 22.5, Ui.GREY, 0);
+      }
+
+      for (int ix = 0; ix < mics.size(); ix++) {
+         String m = mics.get(ix);
+         sx = this.hot("mic" + ix, 24.0, y, 492.0, 66.0, () -> this.click(() -> this.host.set("microphone", m)));
+         if (sx > 0) {
+            Ui.fill(g, Ui.round(28.0, y + 4.0, 484.0, 58.0, 18.0), new Color(0, 0, 0, sx == 2 ? 26 : 12));
+         }
+
+         Ui.text(g, Ui.fit(m, 0, 22.5, 390.0), 48.0, y + 41.0, 0, 22.5, Ui.INK, 0);
+         if (m.equals(mic)) {
+            Icons.draw(g, "check", 480.0, y + 33.0, 25.0, Ui.BLUE);
+         }
+
+         if (ix > 0) {
+            Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y, 464.0, 1.0), Ui.LINE);
+         }
+
+         y += 66.0;
+      }
+
+      y += mics.isEmpty() ? 66.0 : 0.0;
+      if (this.host.me() != null) {
+         Ui.text(g, "Signed in as " + this.host.me(), 270.0, y + 44.0, 0, 20.0, Ui.GREY, 1);
+      }
+
+      this.lines(g, y - top + 110.0, 134.0, 960.0);
+      this.title(g, "Settings", Ui.PAPER);
+      this.foot(g, Ui.PAPER);
+   }
+
+   private double card(Graphics2D g, String name, double y, double h) {
+      Ui.text(g, name, 44.0, y + 26.0, 2, 20.0, Ui.GREY, 0);
+      Ui.fill(g, Ui.round(24.0, y + 40.0, 492.0, h, 26.0), Color.WHITE);
+      return y + 40.0;
+   }
+
+   private void toggle(Graphics2D g, String name, String under, String key, String standard, double y) {
+      String yes = key.equals("font") ? "block" : "on";
+      String no = key.equals("font") ? "inter" : "off";
+      boolean on = this.host.get(key, standard).equals(yes);
+      int s = this.hot("set" + key, 24.0, y, 492.0, 84.0, () -> this.click(() -> this.host.set(key, on ? no : yes)));
+      if (s > 0) {
+         Ui.fill(g, Ui.round(28.0, y + 4.0, 484.0, 76.0, 20.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
+      }
+
+      Ui.text(g, name, 48.0, y + 37.0, 1, 23.0, Ui.INK, 0);
+      Ui.text(g, under, 48.0, y + 64.0, 0, 18.5, Ui.GREY, 0);
+      Ui.fill(g, Ui.round(428.0, y + 23.0, 66.0, 38.0, 19.0), on ? Ui.GREEN : new Color(13882330));
+      Shape k = Ui.circle(on ? 475.0 : 447.0, y + 42.0, 16.5);
+      Ui.shadow(g, k, 2.0, 0.05);
+      Ui.fill(g, k, Color.WHITE);
+   }
+
+   private static String format(String p, long t) {
+      return DateTimeFormatter.ofPattern(p, Locale.ENGLISH).format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()));
+   }
+
+   private static String time(long t) {
+      return format("HH:mm", t);
+   }
+
+   private long days(long t) {
+      return Instant.ofEpochMilli(this.now).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+         - Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay();
+   }
+
+   private String date(long t) {
+      long d = this.days(t);
+      return d <= 0L ? "Today" : (d == 1L ? "Yesterday" : format(d < 7L ? "EEEE" : "MMM d", t));
+   }
+
+   private String ago(long t) {
+      return this.days(t) <= 0L ? time(t) : this.date(t);
+   }
+
+   private static final class Field {
+      final StringBuilder s = new StringBuilder();
+      int caret;
+   }
+
+   private record Hit(String id, Rectangle2D area, Runnable act) {
+   }
+
+   public static enum Key {
+      ENTER,
+      BACKSPACE,
+      DELETE,
+      LEFT,
+      RIGHT,
+      HOME,
+      END;
+   }
+
+   private record Page(String name, String arg) {
+   }
+
+   public record Video(boolean own, int x, int y, int w, int h, int r) {
+   }
+}
