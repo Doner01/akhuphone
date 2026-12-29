@@ -1,0 +1,247 @@
+package uz.akhu.phone.mod.ui;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** The languages of the phone. English texts are the keys, so a missing translation simply stays English. */
+final class Words {
+   static final String[][] LANGUAGES = new String[][]{{"en", "English"}, {"uz", "O'zbekcha"}, {"ru", "Русский"}};
+   /** English, Uzbek, Russian. */
+   static final String[][] TEXTS = new String[][]{
+      {"New game", "Yangi o'yin", "Новая игра"},
+      {"Accept", "Qabul qilish", "Принять"},
+      {"Back to the call", "Qo'ng'iroqqa qaytish", "Вернуться к звонку"},
+      {"Banners are off", "Bildirishnomalar o'chirildi", "Уведомления выключены"},
+      {"Banners are on", "Bildirishnomalar yoqildi", "Уведомления включены"},
+      {"Block letters", "Blokli harflar", "Блочные буквы"},
+      {"Calculator", "Kalkulyator", "Калькулятор"},
+      {"Call", "Qo'ng'iroq", "Звонок"},
+      {"Call ended", "Qo'ng'iroq tugadi", "Звонок завершён"},
+      {"Calling", "Chaqirilmoqda", "Вызов"},
+      {"Calling %s", "%s chaqirilmoqda", "Звоним %s"},
+      {"Camera is off", "Kamera o'chiq", "Камера выключена"},
+      {"Camera", "Kamera", "Камера"},
+      {"Camera: game view", "Kamera: o'yin ko'rinishi", "Камера: вид игры"},
+      {"Camera: selfie", "Kamera: selfi", "Камера: селфи"},
+      {"Camera: webcam", "Kamera: veb-kamera", "Камера: веб-камера"},
+      {"Cancelled", "Bekor qilindi", "Отменён"},
+      {"Case", "G'ilof", "Чехол"},
+      {"Click again to send where you are to %s.", "%s joylashuvingizni olishi uchun yana bosing.", "Нажмите ещё раз, чтобы отправить место: %s."},
+      {"Click the pen to write to someone.", "Yozish uchun qalamni bosing.", "Нажмите на карандаш, чтобы написать."},
+      {"Click to open", "Ochish uchun bosing", "Нажмите, чтобы открыть"},
+      {"Connecting...", "Ulanmoqda...", "Подключение..."},
+      {"Decline", "Rad etish", "Отклонить"},
+      {"Declined", "Rad etildi", "Отклонён"},
+      {"Declined call", "Rad etilgan qo'ng'iroq", "Отклонённый звонок"},
+      {"Delete", "O'chirish", "Удалить"},
+      {"Game view", "O'yin", "Игра"},
+      {"Hang up your call with %s first.", "Avval %s bilan qo'ng'iroqni tugating.", "Сначала завершите звонок с %s."},
+      {"Letters like in the game", "Harflar o'yindagidek", "Буквы как в игре"},
+      {"Letters", "Harflar", "Буквы"},
+      {"Loading…", "Yuklanmoqda…", "Загрузка…"},
+      {"Maybe not sent. Look at the chat before you send it again.", "Yuborilmagan bo'lishi mumkin. Avval chatni tekshiring.", "Возможно, не отправлено. Сначала проверьте чат."},
+      {"Messages", "Xabarlar", "Сообщения"},
+      {"Microphone", "Mikrofon", "Микрофон"},
+      {"Missed call", "O'tkazib yuborilgan qo'ng'iroq", "Пропущенный звонок"},
+      {"New wallpaper", "Yangi fon rasmi", "Новые обои"},
+      {"No answer", "Javob yo'q", "Нет ответа"},
+      {"No banners for new messages", "Yangi xabarlar haqida bildirishnoma yo'q", "Без уведомлений о сообщениях"},
+      {"No connection to AKHU SMP. Trying again.", "AKHU SMP bilan aloqa yo'q. Qayta urinilmoqda.", "Нет связи с AKHU SMP. Пробуем снова."},
+      {"No messages yet", "Hali xabar yo'q", "Сообщений пока нет"},
+      {"No microphone found", "Mikrofon topilmadi", "Микрофон не найден"},
+      {"No photos yet", "Hali rasm yo'q", "Фото пока нет"},
+      {"Nobody found", "Hech kim topilmadi", "Никто не найден"},
+      {"Nobody here yet", "Hali hech kim yo'q", "Пока никого нет"},
+      {"Notes", "Eslatmalar", "Заметки"},
+      {"Old photo", "Eski rasm", "Старое фото"},
+      {"Other players appear here.", "Boshqa o'yinchilar shu yerda chiqadi.", "Здесь появятся другие игроки."},
+      {"People", "Odamlar", "Люди"},
+      {"Phone sounds", "Telefon tovushlari", "Звуки телефона"},
+      {"Photo sent to %s", "Rasm yuborildi: %s", "Фото отправлено: %s"},
+      {"Photo", "Rasm", "Фото"},
+      {"Photos", "Rasmlar", "Фото"},
+      {"Quiet", "Jim rejim", "Тихий режим"},
+      {"Really?", "Rostdanmi?", "Точно?"},
+      {"Ringing, keys and new messages", "Qo'ng'iroq, tugmalar va yangi xabarlar", "Звонок, кнопки и сообщения"},
+      {"Say hello to %s", "%s bilan salomlashing", "Поздоровайтесь: %s"},
+      {"Search", "Qidirish", "Поиск"},
+      {"Seen", "Ko'rildi", "Прочитано"},
+      {"Selfie", "Selfi", "Селфи"},
+      {"Send a photo", "Rasm yuborish", "Отправить фото"},
+      {"Send to", "Kimga yuborish", "Кому отправить"},
+      {"Send", "Yuborish", "Отправить"},
+      {"Settings", "Sozlamalar", "Настройки"},
+      {"Signed in as %s", "Hisob: %s", "Вы вошли как %s"},
+      {"Slow down a little.", "Biroz sekinroq.", "Чуть помедленнее."},
+      {"Smooth camera", "Silliq kamera", "Плавная камера"},
+      {"Sound", "Ovoz", "Звук"},
+      {"Standard", "Standart", "Стандартный"},
+      {"Take one with the camera.", "Kamera bilan suratga oling.", "Сделайте снимок камерой."},
+      {"Text Message", "Xabar", "Сообщение"},
+      {"The phone did not understand that.", "Telefon buni tushunmadi.", "Телефон этого не понял."},
+      {"The photo did not work.", "Rasm olinmadi.", "Фото не получилось."},
+      {"This needs a newer server.", "Buning uchun serverni yangilash kerak.", "Нужна новая версия сервера."},
+      {"This photo cannot be sent.", "Bu rasmni yuborib bo'lmaydi.", "Это фото нельзя отправить."},
+      {"This photo is gone.", "Bu rasm endi yo'q.", "Этого фото больше нет."},
+      {"Today", "Bugun", "Сегодня"},
+      {"Too long. %s letters at most.", "Juda uzun. Ko'pi bilan %s ta belgi.", "Слишком длинно. Не больше %s знаков."},
+      {"Try another name.", "Boshqa ism bilan urinib ko'ring.", "Попробуйте другое имя."},
+      {"Up to 60 fps. Turn off if chunks lag", "60 fps gacha. Qotsa, o'chiring", "До 60 fps. Выключите, если лагает"},
+      {"Use your own photo", "O'z rasmingizni qo'ying", "Поставьте своё фото"},
+      {"Video call", "Video qo'ng'iroq", "Видеозвонок"},
+      {"Voice call", "Ovozli qo'ng'iroq", "Аудиозвонок"},
+      {"Volume %s", "Ovoz %s", "Громкость %s"},
+      {"Wallpaper", "Fon rasmi", "Обои"},
+      {"Webcam", "Veb-kamera", "Веб-камера"},
+      {"Yesterday", "Kecha", "Вчера"},
+      {"You are not in this group any more.", "Siz endi bu guruhda emassiz.", "Вы больше не в этой группе."},
+      {"You: ", "Siz: ", "Вы: "},
+      {"Your own photo", "O'z rasmingiz", "Ваше фото"},
+      {"%s is muted", "%s mikrofoni o'chiq", "%s без звука"},
+      {"%s is typing...", "%s yozmoqda...", "%s печатает..."},
+      {"K to answer", "javob berish: K", "ответить: K"},
+      {"mute", "ovozsiz", "без звука"},
+      {"speaker", "karnay", "динамик"},
+      {"camera", "kamera", "камера"},
+      {"flip", "almashtirish", "сменить"},
+      {"message", "xabar", "чат"},
+      {"end", "tugatish", "завершить"},
+      {"online", "onlayn", "в сети"},
+      {"offline", "oflayn", "не в сети"},
+      {"owner", "egasi", "владелец"},
+      {"Calls work on AKHU SMP only.", "Qo'ng'iroqlar faqat AKHU SMP da ishlaydi.", "Звонки работают только на AKHU SMP."},
+      {"Photos work on AKHU SMP only.", "Rasmlar faqat AKHU SMP da ishlaydi.", "Фото работают только на AKHU SMP."},
+      {"This works on AKHU SMP only.", "Bu faqat AKHU SMP da ishlaydi.", "Это работает только на AKHU SMP."},
+      {"Join AKHU SMP once with this mod, then your phone works everywhere.", "AKHU SMP ga bir marta kiring, keyin telefon hamma joyda ishlaydi.", "Зайдите один раз на AKHU SMP, и телефон заработает везде."},
+      {"Recents", "Qo'ng'iroqlar", "Недавние"},
+      {"No calls yet", "Hali qo'ng'iroq yo'q", "Звонков пока нет"},
+      {"No calls here", "Bu yerda qo'ng'iroq yo'q", "Здесь звонков нет"},
+      {"Your calls appear here.", "Qo'ng'iroqlaringiz shu yerda chiqadi.", "Здесь появятся ваши звонки."},
+      {"You called, %s", "Siz chaqirdingiz, %s", "Исходящий, %s"},
+      {"Called you, %s", "Sizni chaqirdi, %s", "Входящий, %s"},
+      {"No more text", "Boshqa matn yo'q", "Больше нет текста"},
+      {"No notes yet", "Hali eslatma yo'q", "Заметок пока нет"},
+      {"Click the pen to write one.", "Yozish uchun qalamni bosing.", "Нажмите на карандаш."},
+      {"You have 20 notes. Delete one first.", "Sizda 20 ta eslatma bor. Avval birini o'chiring.", "У вас 20 заметок. Сначала удалите одну."},
+      {"Write something", "Biror narsa yozing", "Напишите что-нибудь"},
+      {"Note", "Eslatma", "Заметка"},
+      {"Click again to delete this note.", "O'chirish uchun yana bosing.", "Нажмите ещё раз, чтобы удалить."},
+      {"Snake", "Ilon", "Змейка"},
+      {"Blocks", "Bloklar", "Блоки"},
+      {"Score %s", "Ochko %s", "Очки %s"},
+      {"Best %s", "Rekord %s", "Рекорд %s"},
+      {"Game over", "O'yin tugadi", "Игра окончена"},
+      {"Click to play", "O'ynash uchun bosing", "Нажмите, чтобы играть"},
+      {"Click to play again", "Yana o'ynash uchun bosing", "Нажмите, чтобы сыграть ещё"},
+      {"Arrow keys, or drag with the mouse", "Strelkalar yoki sichqonchani torting", "Стрелки или тяните мышью"},
+      {"Click again to start a new game.", "Yangi o'yin uchun yana bosing.", "Нажмите ещё раз для новой игры."},
+      {"New group", "Yangi guruh", "Новая группа"},
+      {"Group", "Guruh", "Группа"},
+      {"Name of the group", "Guruh nomi", "Название группы"},
+      {"Choose players", "O'yinchilarni tanlang", "Выберите игроков"},
+      {"Make group with %s", "Guruh yaratish: %s", "Создать группу: %s"},
+      {"Give the group a name.", "Guruhga nom bering.", "Дайте группе название."},
+      {"The group needs a name.", "Guruhga nom kerak.", "Группе нужно название."},
+      {"Choose at least one player.", "Kamida bitta o'yinchini tanlang.", "Выберите хотя бы одного игрока."},
+      {"A group has 20 members at most.", "Guruhda ko'pi bilan 20 kishi bo'ladi.", "В группе не больше 20 человек."},
+      {"You have 10 groups already.", "Sizda allaqachon 10 ta guruh bor.", "У вас уже 10 групп."},
+      {"Add players", "O'yinchi qo'shish", "Добавить игроков"},
+      {"Leave group", "Guruhdan chiqish", "Выйти из группы"},
+      {"Click again to leave", "Chiqish uchun yana bosing", "Нажмите ещё раз, чтобы выйти"},
+      {"Click again to remove %s.", "%s ni chiqarish uchun yana bosing.", "Нажмите ещё раз, чтобы убрать: %s."},
+      {"Everybody is in", "Hamma guruhda", "Все уже в группе"},
+      {"There is nobody left to add.", "Qo'shadigan odam qolmadi.", "Больше некого добавить."},
+      {"Clock", "Soat", "Часы"},
+      {"Stopwatch", "Sekundomer", "Секундомер"},
+      {"Timer", "Taymer", "Таймер"},
+      {"Start", "Boshlash", "Старт"},
+      {"Stop", "To'xtatish", "Стоп"},
+      {"Reset", "Tozalash", "Сброс"},
+      {"Time is up", "Vaqt tugadi", "Время вышло"},
+      {"Set a time first.", "Avval vaqtni qo'ying.", "Сначала задайте время."},
+      {"Look", "Ko'rinish", "Вид"},
+      {"Dark mode", "Tungi rejim", "Тёмная тема"},
+      {"Easier on the eyes at night", "Kechasi ko'zga yengil", "Легче для глаз ночью"},
+      {"Language", "Til", "Язык"},
+      {"Click again to delete this message.", "Xabarni o'chirish uchun yana bosing.", "Нажмите ещё раз, чтобы удалить."},
+      {"No new messages", "Yangi xabar yo'q", "Новых сообщений нет"},
+      {"New messages: %s", "Yangi xabarlar: %s", "Новых сообщений: %s"}
+   };
+   /** Sentences of the server that carry a name. */
+   static final String[][] SENTENCES = new String[][]{
+      {"%s is not online.", "%s onlayn emas.", "%s не в сети."},
+      {"%s is in another call.", "%s boshqa qo'ng'iroqda.", "%s уже разговаривает."},
+      {"%s has no phone with them.", "%s da telefon yo'q.", "У %s нет телефона."},
+      {"%s does not take calls or messages from you.", "%s sizdan qo'ng'iroq va xabar qabul qilmaydi.", "%s не принимает ваши звонки и сообщения."},
+      {"%s is in the group already.", "%s allaqachon guruhda.", "%s уже в группе."},
+      {"%s made the group", "%s guruh yaratdi", "%s: группа создана"},
+      {"%s was removed", "%s guruhdan chiqarildi", "%s: удаление из группы"},
+      {"%s left", "%s guruhdan chiqdi", "%s: выход из группы"}
+   };
+   private static final Map<String, String[]> BY_ENGLISH = new HashMap<>();
+   private static int language;
+
+   static {
+      for (String[] text : TEXTS) {
+         BY_ENGLISH.put(text[0], text);
+      }
+   }
+
+   private Words() {
+   }
+
+   /** The language of the computer when the phone speaks it, else English. */
+   static String standard() {
+      String system = Locale.getDefault().getLanguage();
+      return system.equals("uz") || system.equals("ru") ? system : "en";
+   }
+
+   static boolean use(String code) {
+      int next = code.equals("uz") ? 1 : (code.equals("ru") ? 2 : 0);
+      boolean changed = next != language;
+      language = next;
+      return changed;
+   }
+
+   static Locale locale() {
+      return language == 1 ? Locale.forLanguageTag("uz-Latn-UZ") : (language == 2 ? Locale.forLanguageTag("ru-RU") : Locale.ENGLISH);
+   }
+
+   static String of(String english) {
+      String[] text = language == 0 ? null : BY_ENGLISH.get(english);
+      return text == null ? english : text[language];
+   }
+
+   static String of(String english, Object... with) {
+      return of(english).formatted(with);
+   }
+
+   /** The last line of a chat. Players wrote most of these, so only the phone's own texts are translated. */
+   static String last(String line) {
+      if (line.equals("Photo") || line.equals("Missed call") || line.equals("Declined call")) {
+         return of(line);
+      } else {
+         return line.matches("Call \\d{2,}:\\d{2}") ? of("Call") + line.substring(4) : line;
+      }
+   }
+
+   /** A text of the server or of the phone itself, which may start with a name. */
+   static String said(String english) {
+      String whole = of(english);
+      if (language > 0 && whole.equals(english)) {
+         for (String[] sentence : SENTENCES) {
+            String end = sentence[0].substring(2);
+            if (english.endsWith(end)) {
+               return sentence[language].formatted(english.substring(0, english.length() - end.length()));
+            }
+         }
+
+         if (english.startsWith("Call ")) {
+            return of("Call") + english.substring(4);
+         }
+      }
+
+      return whole;
+   }
+}

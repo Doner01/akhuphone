@@ -1,8 +1,12 @@
 # AkhuPhone
 
-A phone for Minecraft 26.3: chats, photos, voice calls and video calls between players of AKHU SMP.
+A phone for Minecraft 26.3: chats, groups, photos, voice and video calls, notes, a clock, a calculator and games, for the players of AKHU SMP. In English, Uzbek and Russian.
 
-![Lock screen, home screen, a chat and an incoming call](docs/phone.png)
+![Home screen, messages, a chat, a group and recent calls](docs/phone.png)
+
+![Dark mode](docs/dark.png)
+
+![Calculator, clock and the games](docs/apps.png)
 
 ## The two parts
 
@@ -19,6 +23,17 @@ AuthMe is optional: with it, the phone waits until the player has logged in. Meg
 
 Press **K** to open the phone. K also answers a call that is ringing.
 
+In a chat:
+
+- The pin sends your world and coordinates. It asks for a second click.
+- Point at your own message to delete it for everybody.
+- In Messages, point at a chat and click the star to keep it at the top.
+- The people button in Messages makes a group of up to 20 players. Click the name of a group to add players or to leave. New members see only what is written after they join.
+
+Games use the arrow keys or drags with the mouse. Closing the phone pauses them.
+
+Dark mode and the language are in Settings.
+
 | Command | What it does |
 | --- | --- |
 | `/phone` | Open the phone |
@@ -28,7 +43,7 @@ Press **K** to open the phone. K also answers a call that is ringing.
 | `/phone block Bob`, `/phone unblock Bob` | Stop or allow Bob's private messages and calls |
 | `/phone blocked` | Show who you blocked |
 
-A block does not hide messages in the group chat.
+A block does not hide messages in groups.
 
 ## Settings
 
@@ -54,5 +69,7 @@ Install Java 25, then:
 ```
 
 On Windows use `gradlew.bat build`. This also runs the tests. The finished files are in `client/build/libs` and `server/build/libs`. The version number is in `gradle.properties`.
+
+Texts and translations are in `ui/Words.java`. A text without a translation stays English.
 
 `tools/emoji.py` makes the emoji picture again. It is only needed when emoji are added.

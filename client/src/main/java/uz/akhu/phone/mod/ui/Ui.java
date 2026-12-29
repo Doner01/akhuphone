@@ -43,6 +43,8 @@ final class Ui {
    static final Color LINE = new Color(14606051);
    static final Color SOFT = new Color(15329773);
    static final Color PAPER = new Color(15987703);
+   /** A card that lies on PAPER. */
+   static final Color CARD = new Color(16777214);
    private static final FontRenderContext FRC = new FontRenderContext(null, true, true);
    private static final Font[] BASE = new Font[]{load("regular"), load("medium"), load("semibold")};
    private static final Map<Long, Font> FONTS = new HashMap<>();
@@ -333,7 +335,8 @@ final class Ui {
       return w;
    }
 
-   static void text(Graphics2D g, String s, double x, double y, int weight, double size, Color c, int align) {
+   static void text(Graphics2D g, String s, double x, double y, int weight, double size, Color colour, int align) {
+      Color c = ink(colour);
       if (!s.isEmpty()) {
          double total = width(s, weight, size);
          double at = align == 1 ? x - total / 2.0 : (align == 2 ? x - total : x);
@@ -448,8 +451,56 @@ final class Ui {
       return p;
    }
 
+   /** While true, papers become dark and inks light. Colours like blue or red stay. */
+   static boolean night;
+
+   private static boolean neutral(Color c) {
+      int most = Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue()));
+      return most - Math.min(c.getRed(), Math.min(c.getGreen(), c.getBlue())) < 40;
+   }
+
+   private static double bright(Color c) {
+      return (c.getRed() * 0.3 + c.getGreen() * 0.59 + c.getBlue() * 0.11) / 255.0;
+   }
+
+   private static Color grey(double k, int alpha) {
+      int v = (int)Math.round(Math.clamp(k, 0.0, 1.0) * 255.0);
+      return new Color(v, v, Math.min(255, v + 5), alpha);
+   }
+
+   /** The colour of a surface, for the day or the night. */
+   static Color paper(Color c) {
+      if (!night || !neutral(c)) {
+         return c;
+      } else if (c.equals(PAPER)) {
+         return grey(0.045, 255);
+      } else if (c.equals(CARD)) {
+         return grey(0.13, 255);
+      } else if (bright(c) > 0.6) {
+         return grey(0.075 + (1.0 - bright(c)) * 0.95, c.getAlpha());
+      } else {
+         return c.getAlpha() < 128 ? new Color(255, 255, 255, Math.min(255, c.getAlpha() * 3 / 2)) : c;
+      }
+   }
+
+   /** The colour of a text or an icon, for the day or the night. */
+   static Color ink(Color c) {
+      return !night || !neutral(c) || bright(c) > 0.62 ? c : grey(0.96 - bright(c) * 0.6, c.getAlpha());
+   }
+
+   /** Draws something whose colours are right already. */
+   static void asIs(Runnable what) {
+      boolean before = night;
+      night = false;
+      try {
+         what.run();
+      } finally {
+         night = before;
+      }
+   }
+
    static void fill(Graphics2D g, Shape s, Paint c) {
-      g.setPaint(c);
+      g.setPaint(c instanceof Color plain ? paper(plain) : c);
       g.fill(s);
    }
 
@@ -501,7 +552,8 @@ final class Ui {
    static void face(Graphics2D g, BufferedImage face, String name, double x, double y, double size) {
       Shape s = new java.awt.geom.Ellipse2D.Double(x, y, size, size);
       if (face == null) {
-         fill(g, s, new GradientPaint(0.0F, (float)y, new Color(11120575), 0.0F, (float)(y + size), new Color(8225942)));
+         float hue = Math.floorMod(name.hashCode() * 31, 360) / 360.0F;
+         fill(g, s, new GradientPaint(0.0F, (float)y, Color.getHSBColor(hue, 0.42F, 0.93F), 0.0F, (float)(y + size), Color.getHSBColor(hue + 0.05F, 0.62F, 0.74F)));
          text(g, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), x + size / 2.0, y + size * 0.66, 2, size * 0.46, Color.WHITE, 1);
       } else {
          Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);

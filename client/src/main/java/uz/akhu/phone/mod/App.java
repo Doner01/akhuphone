@@ -78,6 +78,13 @@ final class App implements Host {
    private Host.Call call;
    private boolean muted;
    private boolean canSeen;
+   private int server = 1;
+   private long typed;
+   private List<Host.Recent> calls = List.of();
+   private String id = "";
+   private final Map<String, Host.Group> groups = new HashMap<>();
+   private final Map<String, Long> reads = new HashMap<>();
+   private final Map<String, Long> writing = new HashMap<>();
    private boolean refreshing;
    private Host.Cam cam = Host.Cam.OFF;
    private List<String> gallery;
@@ -195,6 +202,10 @@ final class App implements Host {
          this.older.clear();
          this.coming.clear();
          this.heads.clear();
+         this.groups.clear();
+         this.reads.clear();
+         this.writing.clear();
+         this.calls = List.of();
          this.photos.values().removeIf(p -> p == null);
          this.muted = false;
          this.end();
@@ -273,7 +284,9 @@ final class App implements Host {
          this.ask("hello", null, a -> {
             if (a.has("me")) {
                this.me = a.get("name").getAsString();
+               this.id = a.get("me").getAsString();
                this.canSeen = a.has("seen");
+               this.server = a.has("version") ? a.get("version").getAsInt() : 1;
                if (this.get("quiet-away", "no").equals("yes")) {
                   // Changed while away from the server, so the server does not know it yet.
                   this.order("quiet", "on", this.get("quiet", "off").equals("on"));
@@ -400,10 +413,34 @@ final class App implements Host {
             }
 
             this.refresh();
+            this.writing.remove(chat);
+            if (line.kind().equals("s") && this.groups.containsKey(chat)) {
+               this.loadGroup(chat);
+            }
+
             if (!line.mine()) {
                this.seen(chat);
                this.message(chat, o.get("name").getAsString(), line.kind().equals("p") ? "Photo" : line.text());
             }
+            break;
+         case "typing":
+            this.writing.put(o.get("chat").getAsString(), System.currentTimeMillis());
+            break;
+         case "read":
+            this.reads.merge(o.get("chat").getAsString(), o.get("time").getAsLong(), Math::max);
+            break;
+         case "deleted":
+            long time = o.get("time").getAsLong();
+            this.lines.computeIfPresent(o.get("chat").getAsString(), (id, all) -> all.stream().filter(l -> l.time() != time).toList());
+            this.refresh();
+            break;
+         case "gone":
+            String left = o.get("chat").getAsString();
+            this.lines.remove(left);
+            this.groups.remove(left);
+            this.chats = this.chats.stream().filter(c -> !c.id().equals(left)).toList();
+            this.phone.gone(left);
+            this.refresh();
             break;
          case "online":
             Host.Person p = (Host.Person)GSON.fromJson(o, Host.Person.class);
@@ -412,7 +449,7 @@ final class App implements Host {
                .toList();
             this.chats = this.chats
                .stream()
-               .map(c -> c.id().equals(p.id()) ? new Host.Chat(c.id(), c.name(), p.online(), c.unread(), c.time(), c.last(), c.mine()) : c)
+               .map(c -> c.id().equals(p.id()) ? new Host.Chat(c.id(), c.name(), p.online(), c.unread(), c.time(), c.last(), c.mine(), c.group()) : c)
                .toList();
             this.heads.remove(p.id());
             break;
@@ -584,6 +621,10 @@ final class App implements Host {
          this.ask("open", with("chat", chat), a -> {
             if (a.has("lines")) {
                List<Host.Line> fresh = list(a.getAsJsonArray("lines"), Host.Line.class);
+               if (a.has("read")) {
+                  this.reads.merge(chat, a.get("read").getAsLong(), Math::max);
+               }
+
                List<Host.Line> known = this.lines.getOrDefault(chat, List.of());
                long from = fresh.isEmpty() ? Long.MAX_VALUE : fresh.getFirst().time();
                this.lines.put(chat, Stream.concat(known.stream().filter(l -> l.time() < from), fresh.stream()).toList());
@@ -591,6 +632,123 @@ final class App implements Host {
             }
          });
       }
+   }
+
+   @Override
+   public String noExtras() {
+      if (!this.home) {
+         return "This works on AKHU SMP only.";
+      } else {
+         return this.me == null ? "Connecting..." : (this.server < 2 ? "This needs a newer server." : null);
+      }
+   }
+
+   @Override
+   public long read(String chat) {
+      return this.home ? this.reads.getOrDefault(chat, 0L) : 0L;
+   }
+
+   @Override
+   public boolean writes(String chat) {
+      return this.home && System.currentTimeMillis() - this.writing.getOrDefault(chat, 0L) < 4000L;
+   }
+
+   @Override
+   public void typing(String chat) {
+      long now = System.currentTimeMillis();
+      if (now - this.typed > 2000L && this.noExtras() == null && !chat.equals(Link.ALL) && this.chats.stream().noneMatch(c -> c.group() && c.id().equals(chat))) {
+         this.typed = now;
+         this.order("typing", "chat", chat);
+      }
+   }
+
+   private boolean extras() {
+      if (this.noExtras() != null) {
+         this.phone.note(this.noExtras());
+      }
+
+      return this.noExtras() == null;
+   }
+
+   @Override
+   public void deleteLine(String chat, long time) {
+      if (this.extras()) {
+         this.order("delete", "chat", chat, "time", time);
+      }
+   }
+
+   @Override
+   public void sendPlace(String chat) {
+      if (this.extras()) {
+         this.order("where", "to", chat);
+      }
+   }
+
+   @Override
+   public List<Host.Recent> calls() {
+      return this.home ? this.calls : List.of();
+   }
+
+   @Override
+   public void loadCalls() {
+      if (this.noExtras() == null) {
+         this.ask("calls", null, a -> {
+            if (a.has("calls")) {
+               this.calls = list(a.getAsJsonArray("calls"), Host.Recent.class);
+            }
+         });
+      }
+   }
+
+   @Override
+   public Host.Group group(String chat) {
+      return this.groups.get(chat);
+   }
+
+   @Override
+   public void loadGroup(String chat) {
+      if (this.noExtras() == null) {
+         this.ask("group", with("chat", chat), a -> {
+            if (a.has("members")) {
+               this.groups.put(chat, GSON.fromJson(a, Host.Group.class));
+            }
+         });
+      }
+   }
+
+   @Override
+   public void newGroup(String name, List<String> members, Consumer<String> made) {
+      if (this.extras()) {
+         this.ask("group-new", with("name", name, "members", members), a -> {
+            if (a.has("chat")) {
+               String id = a.get("chat").getAsString();
+               if (this.chats.stream().noneMatch(c -> c.id().equals(id))) {
+                  this.chats = Stream.concat(Stream.of(new Host.Chat(id, name, false, 0, System.currentTimeMillis(), "", true, true)), this.chats.stream()).toList();
+               }
+
+               made.accept(id);
+            }
+         });
+      }
+   }
+
+   @Override
+   public void groupAdd(String chat, String who) {
+      if (this.extras()) {
+         this.ask("group-add", with("chat", chat, "who", who), a -> this.loadGroup(chat));
+      }
+   }
+
+   @Override
+   public void groupRemove(String chat, String who) {
+      if (this.extras()) {
+         this.order("group-remove", "chat", chat, "who", who);
+      }
+   }
+
+   @Override
+   public void groupLeave(String chat) {
+      this.groupRemove(chat, this.id);
    }
 
    @Override

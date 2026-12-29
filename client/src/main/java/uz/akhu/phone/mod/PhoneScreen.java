@@ -320,6 +320,8 @@ final class PhoneScreen extends Screen {
                case 77 -> Phone.Key.END;
                case 79 -> Phone.Key.RIGHT;
                case 80 -> Phone.Key.LEFT;
+               case 81 -> Phone.Key.DOWN;
+               case 82 -> Phone.Key.UP;
                default -> null;
             };
             if (var2 != null) {

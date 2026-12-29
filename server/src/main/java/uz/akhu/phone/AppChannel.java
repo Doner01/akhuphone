@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 
@@ -170,6 +172,51 @@ final class AppChannel implements PluginMessageListener {
       }
    }
 
+   /** Tells a player that somebody has read their messages. */
+   void read(UUID to, UUID by, long time) {
+      if (this.has(to)) {
+         JsonObject read = new JsonObject();
+         read.addProperty("chat", by.toString());
+         read.addProperty("time", time);
+         this.event(Bukkit.getPlayer(to), "read", read);
+      }
+   }
+
+   private void deleted(UUID by, UUID chat, long time) {
+      Group group = this.plugin.store().group(chat);
+      boolean all = chat.equals(Store.ALL);
+      for (UUID id : List.copyOf(this.users.keySet())) {
+         if (all || id.equals(by) || (group == null ? id.equals(chat) : group.members.containsKey(id))) {
+            JsonObject gone = new JsonObject();
+            gone.addProperty("chat", (all || group != null || id.equals(by) ? chat : by).toString());
+            gone.addProperty("time", time);
+            this.event(Bukkit.getPlayer(id), "deleted", gone);
+         }
+      }
+   }
+
+   /** Tells a player that they are not in a group any more. */
+   void gone(UUID who, UUID group) {
+      if (this.has(who)) {
+         JsonObject gone = new JsonObject();
+         gone.addProperty("chat", group.toString());
+         this.event(Bukkit.getPlayer(who), "gone", gone);
+      }
+   }
+
+   static String place(Location at) {
+      String world = switch (at.getWorld().getEnvironment()) {
+         case NORMAL -> "Overworld";
+         case NETHER -> "Nether";
+         case THE_END -> "The End";
+         default -> at.getWorld().getName();
+      };
+      return world + "  " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ();
+   }
+
+   record Recent(String id, String name, boolean online, long time, String text, boolean mine) {
+   }
+
    private Relay.Line line(UUID var1, Store.Message var2) {
       return new Relay.Line(var2.time(), this.plugin.store().name(var2.from()), var2.from().equals(var1), String.valueOf(var2.kind()), var2.text());
    }
@@ -234,6 +281,7 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("name", var1.getName());
             var6.addProperty("quiet", var5.person(var4).quiet);
             var6.addProperty("seen", true);
+            var6.addProperty("version", 2);
             break;
          case "chats":
             var6.add("chats", GSON.toJsonTree(this.plugin.relay().chats(var4)));
@@ -245,7 +293,11 @@ final class AppChannel implements PluginMessageListener {
             UUID var18 = this.known(var4, var3, "chat");
             long var19 = var3.has("before") ? var3.get("before").getAsLong() : Long.MAX_VALUE;
             List<Store.Message> var12 = var5.chat(var4, var18).stream().filter(var2x -> var2x.time() < var19).toList();
-            var5.seen(var4, var18);
+            this.plugin.read(var4, var18);
+            if (var5.group(var18) == null && !var18.equals(Store.ALL)) {
+               var6.addProperty("read", var5.readBy(var18, var4));
+            }
+
             var6.addProperty("chat", var18.toString());
             var6.add(
                "lines", GSON.toJsonTree(var12.subList(Math.max(0, var12.size() - 60), var12.size()).stream().map(var2x -> this.line(var4, var2x)).toList())
@@ -256,7 +308,87 @@ final class AppChannel implements PluginMessageListener {
             }
             break;
          case "seen":
-            var5.seen(var4, this.known(var4, var3, "chat"));
+            this.plugin.read(var4, this.known(var4, var3, "chat"));
+            break;
+         case "typing":
+            UUID reader = this.known(var4, var3, "chat");
+            if (var5.knows(reader) && this.plugin.visible(var4) && this.plugin.refusal(var4, reader) == null && this.has(reader)) {
+               JsonObject typing = new JsonObject();
+               typing.addProperty("chat", var4.toString());
+               this.event(Bukkit.getPlayer(reader), "typing", typing);
+            }
+            break;
+         case "where":
+            UUID friend = this.known(var4, var3, "to");
+            if (this.plugin.phone(var4).tooFast()) {
+               return error("Slow down a little.");
+            }
+
+            String hidden = this.plugin.send(var4, var1.getName(), friend, 'l', place(var1.getLocation()));
+            if (hidden != null) {
+               return error(hidden);
+            }
+            break;
+         case "delete":
+            UUID where = this.known(var4, var3, "chat");
+            long time = var3.get("time").getAsLong();
+            if (!var5.delete(var4, where, time)) {
+               return error("This message is gone.");
+            }
+
+            this.deleted(var4, where, time);
+            break;
+         case "calls":
+            var6.add(
+               "calls",
+               GSON.toJsonTree(
+                  var5.calls(var4)
+                     .stream()
+                     .map(
+                        recent -> new AppChannel.Recent(
+                           recent.other().toString(),
+                           var5.name(recent.other()),
+                           this.plugin.visible(recent.other()),
+                           recent.line().time(),
+                           recent.line().text(),
+                           recent.line().from().equals(var4)
+                        )
+                     )
+                     .toList()
+               )
+            );
+            break;
+         case "group-new":
+            Set<UUID> others = new LinkedHashSet<>();
+            var3.getAsJsonArray("members").forEach(member -> others.add(UUID.fromString(member.getAsString())));
+            String name = var3.get("name").getAsString();
+            String problem = this.plugin.phone(var4).tooFast() ? "Slow down a little." : this.plugin.groups().problem(var4, name, others);
+            if (problem != null) {
+               return error(problem);
+            }
+
+            var6.addProperty("chat", this.plugin.groups().create(var4, name, others).toString());
+            break;
+         case "group":
+            Group group = var5.group(this.known(var4, var3, "chat"));
+            var6.addProperty("name", group.name);
+            var6.addProperty("owner", group.owner.toString());
+            var6.addProperty("mine", group.owner.equals(var4));
+            var6.add(
+               "members",
+               GSON.toJsonTree(group.members.keySet().stream().map(id -> new Relay.Someone(id.toString(), var5.name(id), this.plugin.visible(id))).toList())
+            );
+            break;
+         case "group-add":
+         case "group-remove":
+            UUID which = this.known(var4, var3, "chat");
+            UUID who = UUID.fromString(var3.get("who").getAsString());
+            String refusal = this.plugin.phone(var4).tooFast()
+               ? "Slow down a little."
+               : (var7.equals("group-add") ? this.plugin.groups().add(var4, which, who) : this.plugin.groups().remove(var4, which, who));
+            if (refusal != null) {
+               return error(refusal);
+            }
             break;
          case "send":
             UUID var17 = this.known(var4, var3, "to");
@@ -328,7 +460,7 @@ final class AppChannel implements PluginMessageListener {
 
    private UUID known(UUID var1, JsonObject var2, String var3) {
       UUID var4 = UUID.fromString(var2.get(var3).getAsString());
-      if (!var4.equals(var1) && (var4.equals(Store.ALL) || this.plugin.store().knows(var4))) {
+      if (!var4.equals(var1) && this.plugin.store().reaches(var1, var4)) {
          return var4;
       } else {
          throw new IllegalArgumentException();

@@ -13,7 +13,8 @@ final class Icons {
    private Icons() {
    }
 
-   static void draw(Graphics2D g0, String name, double cx, double cy, double size, Color c) {
+   static void draw(Graphics2D g0, String name, double cx, double cy, double size, Color colour) {
+      Color c = Ui.ink(colour);
       Graphics2D g = (Graphics2D)g0.create();
       g.translate(cx - size / 2.0, cy - size / 2.0);
       g.scale(size / 24.0, size / 24.0);
@@ -172,6 +173,57 @@ final class Icons {
          case "check":
             pen(g, 2.8);
             g.draw(open(4.4, 12.6, 9.8, 18.0, 19.6, 6.6));
+            break;
+         case "pin": {
+            Area a = new Area(Ui.circle(12.0, 9.4, 7.2));
+            a.add(new Area(path(5.6, 12.6, 18.4, 12.6, 12.0, 22.0, 12.0, 22.0)));
+            a.subtract(new Area(Ui.circle(12.0, 9.4, 2.9)));
+            g.fill(a);
+            break;
+         }
+         case "star": {
+            Path2D p = new java.awt.geom.Path2D.Double();
+            for (int i = 0; i < 10; i++) {
+               double a = Math.PI * (i / 5.0 - 0.5);
+               double r = i % 2 == 0 ? 10.0 : 4.6;
+               if (i == 0) {
+                  p.moveTo(12.0 + r * Math.cos(a), 12.6 + r * Math.sin(a));
+               } else {
+                  p.lineTo(12.0 + r * Math.cos(a), 12.6 + r * Math.sin(a));
+               }
+            }
+
+            p.closePath();
+            g.fill(p);
+            break;
+         }
+         case "clock":
+            pen(g, 2.4);
+            g.draw(Ui.circle(12.0, 12.0, 9.4));
+            g.draw(open(12.0, 6.6, 12.0, 12.0, 16.0, 14.4));
+            break;
+         case "bricks":
+            g.fill(Ui.round(2.0, 13.0, 6.2, 6.2, 1.5));
+            g.fill(Ui.round(8.9, 13.0, 6.2, 6.2, 1.5));
+            g.fill(Ui.round(15.8, 13.0, 6.2, 6.2, 1.5));
+            g.fill(Ui.round(8.9, 6.1, 6.2, 6.2, 1.5));
+            break;
+         case "calc":
+            for (int i = 0; i < 9; i++) {
+               g.fill(Ui.circle(5.0 + i % 3 * 7.0, 5.0 + i / 3 * 7.0, 2.5));
+            }
+            break;
+         case "snake":
+            pen(g, 3.6);
+            g.draw(open(4.0, 19.0, 12.0, 19.0, 12.0, 12.0, 5.0, 12.0, 5.0, 5.0, 14.0, 5.0));
+            g.fill(Ui.circle(19.6, 5.0, 2.4));
+            break;
+         case "tiles":
+            g.fill(Ui.round(2.5, 2.5, 8.6, 8.6, 2.2));
+            g.fill(Ui.round(12.9, 12.9, 8.6, 8.6, 2.2));
+            g.setColor(Ui.alpha(c, 0.55));
+            g.fill(Ui.round(12.9, 2.5, 8.6, 8.6, 2.2));
+            g.fill(Ui.round(2.5, 12.9, 8.6, 8.6, 2.2));
             break;
          case "plus":
             pen(g, 2.4);
