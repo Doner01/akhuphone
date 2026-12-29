@@ -67,14 +67,16 @@ abstract class GameRendererMixin implements Selfie {
       boolean bob = state.bobView;
       float part = time.getGameTimeDeltaPartialTick(false);
 
+      CameraType view = Selfie.now() ? CameraType.THIRD_PERSON_FRONT : CameraType.FIRST_PERSON;
+
       try {
          TemporaryCollection lines = this.minecraft.levelRenderer.collectPerFrameRenderThreadGizmos();
 
          try {
-            options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+            options.setCameraType(view);
             this.renderBlockOutline = false;
             state.bobView = false;
-            state.cameraType = CameraType.THIRD_PERSON_FRONT;
+            state.cameraType = view;
             this.update(time);
             this.extractCamera(time, part);
             this.minecraft.levelExtractor.extract(time, this.minecraft.gameRenderer.mainCamera(), part);

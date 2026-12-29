@@ -72,6 +72,8 @@ class FakeHost implements Host {
       all.add(new Line(this.born - 300000L, "Bob", false, "l", "Overworld  -120 12 348"));
       all.add(new Line(this.born - 200000L, "Bob", false, "c", "Call 03:12"));
       all.add(new Line(this.born - 100000L, group ? "Dina" : "Bob", false, "t", group ? "I have the glass" : "Are you coming to the castle?"));
+      all.add(new Line(this.born - 90000L, "Bob", false, "a", VOICE));
+      all.add(new Line(this.born - 80000L, "Bob", false, "v", VIDEO));
       all.add(new Line(this.born - 60000L, "Foxy", true, "t", "On my way"));
       return all;
    }
@@ -100,10 +102,11 @@ class FakeHost implements Host {
    }
 
    public List<String> gallery() {
-      return List.of(PHOTO, PHOTO.replace('0', '1'));
+      return List.of(PHOTO, VIDEO, PHOTO.replace('0', '1'));
    }
 
    public void takePhoto() {
+      this.did.add("shot");
    }
 
    public void deletePhoto(String photo) {
@@ -146,6 +149,10 @@ class FakeHost implements Host {
    }
 
    public List<String> microphones() {
+      return List.of("Standard", "Headset");
+   }
+
+   public List<String> speakers() {
       return List.of("Standard", "Headset");
    }
 
@@ -212,5 +219,86 @@ class FakeHost implements Host {
 
    public void groupLeave(String chat) {
       this.did.add("leave " + chat);
+   }
+
+   Friends friends = new Friends(List.of(person(2, "Dina", true)), List.of(person(5, "Aziz_uz", true)), List.of(), List.of(person(4, "Steve_2009", false)), false, false);
+
+   public Friends friends() {
+      return this.friends;
+   }
+
+   public void friend(String who, String what) {
+      this.did.add("friend " + who + " " + what);
+   }
+
+   public void block(String who, boolean on) {
+      this.did.add("block " + who + " " + on);
+   }
+
+   public void savePhoto(String photo) {
+      this.did.add("save " + photo);
+   }
+
+   private static final String VIDEO = "ffffffffffffffffffffffffffffff01";
+   private static final String VOICE = "ffffffffffffffffffffffffffffff02";
+   String recording = "";
+   private long recordedFrom;
+   private String playing = "";
+   private long playedFrom;
+
+   public void record(boolean video) {
+      this.recording = video ? "video" : "voice";
+      this.recordedFrom = this.now;
+   }
+
+   public String recording() {
+      return this.recording;
+   }
+
+   public int recorded() {
+      return this.recording.isEmpty() ? 0 : (int)(this.now - this.recordedFrom);
+   }
+
+   public boolean recordFull() {
+      return this.recorded() > 15000;
+   }
+
+   public void recordDrop() {
+      this.recording = "";
+   }
+
+   public void recordEnd(Consumer<String> done) {
+      String id = this.recording.equals("video") ? VIDEO : VOICE;
+      this.recording = "";
+      done.accept(id);
+   }
+
+   public boolean isClip(String id) {
+      return id.startsWith("ffff");
+   }
+
+   public int clipLength(String id) {
+      return 7000;
+   }
+
+   public void play(String id) {
+      this.playing = id;
+      this.playedFrom = this.now;
+   }
+
+   public void stopPlaying() {
+      this.playing = "";
+   }
+
+   public String playing() {
+      return this.playing;
+   }
+
+   public double progress() {
+      return Math.clamp((this.now - this.playedFrom) / 7000.0, 0.0, 1.0);
+   }
+
+   public BufferedImage frame(String id) {
+      return this.photo;
    }
 }

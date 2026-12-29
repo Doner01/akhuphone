@@ -20,9 +20,13 @@ import net.minecraft.client.Minecraft;
 import uz.akhu.phone.mod.ui.Host;
 
 final class Shots {
-   static final int W = 480;
-   static final int H = 854;
+   static final int W = 540;
+   static final int H = 960;
+   /** True while the game draws one more picture just for the phone. */
+   static boolean extra;
+   /** True while that picture looks at the player. */
    static boolean selfie;
+   private static float angle = 60.0F;
    private final Minecraft game;
    private final BiConsumer<Host.Cam, BufferedImage> film;
    private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
@@ -37,6 +41,7 @@ final class Shots {
    private final GpuBuffer[] buffers = new GpuBuffer[BUFFERS];
    private final boolean[] used = new boolean[BUFFERS];
    private volatile double zoom = 1.0;
+   private volatile boolean wide;
    private long step = 16_666_667L;
    private boolean broken;
    private long next;
@@ -51,6 +56,24 @@ final class Shots {
 
    void cam(Host.Cam to) {
       this.cam = to;
+   }
+
+   /** The angle of the extra picture. Half the zoom shows twice as much. */
+   static float angle() {
+      return angle;
+   }
+
+   static double wide(double angle, double zoom) {
+      return Math.toDegrees(2.0 * Math.atan(Math.tan(Math.toRadians(angle) / 2.0) / zoom));
+   }
+
+   /** The picture of the game itself is enough, unless the camera looks back or sees more than the player does. */
+   private boolean needsExtra() {
+      return this.cam == Host.Cam.SELFIE || this.cam == Host.Cam.GAME && this.zoom < 0.99;
+   }
+
+   void wide(boolean yes) {
+      this.wide = yes;
    }
 
    void settings(double zoom, boolean smooth) {
@@ -94,9 +117,11 @@ final class Shots {
    }
 
    void before(DeltaTracker time) {
-      if (this.cam == Host.Cam.SELFIE && this.due() && this.game.level != null && this.game.player != null && this.game.isGameLoadFinished()) {
+      if (this.needsExtra() && this.due() && this.game.level != null && this.game.player != null && this.game.isGameLoadFinished()) {
          long start = System.nanoTime();
-         selfie = true;
+         extra = true;
+         selfie = this.cam == Host.Cam.SELFIE;
+         angle = (float)wide(selfie ? Selfie.ANGLE : this.game.options.fov().get(), Math.min(1.0, this.zoom));
 
          try {
             ((Selfie)this.game.gameRenderer).akhuphone$selfie(time);
@@ -104,7 +129,7 @@ final class Shots {
             this.broken = true;
             AkhuPhoneMod.LOG.warn("The selfie camera does not work here", var8);
          } finally {
-            selfie = false;
+            extra = selfie = false;
          }
 
          this.lastDraw = System.nanoTime() - start;
@@ -114,10 +139,11 @@ final class Shots {
    }
 
    void frame(RenderTarget screen) {
-      if (this.cam == Host.Cam.SELFIE == selfie && this.due()) {
+      if (this.needsExtra() == extra && this.due()) {
          long start = System.nanoTime();
          // keep the average rate even when game frames do not line up with camera frames
-         this.next = Math.max(this.next + this.step, start);
+         // An extra picture costs as much as a frame of the game, so 30 a second are enough.
+         this.next = Math.max(this.next + (extra ? Math.max(this.step, 33_333_333L) : this.step), start);
 
          try {
             this.copy(screen);
@@ -126,7 +152,7 @@ final class Shots {
             AkhuPhoneMod.LOG.warn("The phone camera does not work here", var5);
          }
 
-         if (!selfie) {
+         if (!extra) {
             this.cost = this.cost + (System.nanoTime() - start);
          }
       }
@@ -148,9 +174,11 @@ final class Shots {
       if (texture != null && texture.getFormat().blockSize() == 4) {
          int width = texture.getWidth(0);
          int height = texture.getHeight(0);
-         double near = this.zoom;
-         int w = Math.max(1, (int)(Math.min(width, height * 480 / 854) / near));
-         int h = Math.max(1, (int)(Math.min(height, width * 854 / 480) / near));
+         double near = Math.max(1.0, this.zoom);
+         int across = this.wide ? H : W;
+         int down = this.wide ? W : H;
+         int w = Math.max(1, (int)(Math.min(width, height * across / down) / near));
+         int h = Math.max(1, (int)(Math.min(height, width * down / across) / near));
          long size = w * h * 4L;
          int slot = this.slot();
          if (this.buffers[slot] != null && this.buffers[slot].size() != size) {
@@ -205,7 +233,7 @@ final class Shots {
          this.thread.execute(() -> {
             BufferedImage image;
             try {
-               image = one != null ? shrink(view.data(), w, h, 720, 1280) : shrink(view.data(), w, h, 480, 854);
+               image = one != null ? photo(view.data(), w, h) : (w > h ? shrink(view.data(), w, h, H, W) : shrink(view.data(), w, h, W, H));
             } finally {
                this.game.execute(() -> {
                   view.close();
@@ -224,6 +252,28 @@ final class Shots {
       } else {
          this.used[slot] = false;
       }
+   }
+
+   /** A photo: every pixel of the game, made bigger or smaller smoothly. */
+   static BufferedImage photo(ByteBuffer data, int w, int h) {
+      BufferedImage whole = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+      int[] out = Pictures.pixels(whole);
+      IntBuffer from = data.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+      int[] row = new int[w];
+      for (int y = 0; y < h; y++) {
+         from.get((h - 1 - y) * w, row);
+         for (int x = 0; x < w; x++) {
+            int c = row[x];
+            out[y * w + x] = (c & 255) << 16 | c & 0xFF00 | c >> 16 & 255;
+         }
+      }
+
+      // Twice as big or more is halved first, so that no pixel gets lost.
+      while (Math.min(whole.getWidth(), whole.getHeight()) >= 1800) {
+         whole = Pictures.scale(whole, whole.getWidth() / 2, whole.getHeight() / 2);
+      }
+
+      return w > h ? Pictures.scale(whole, 1600, 900) : Pictures.scale(whole, 900, 1600);
    }
 
    static BufferedImage shrink(ByteBuffer data, int w, int h, int toW, int toH) {

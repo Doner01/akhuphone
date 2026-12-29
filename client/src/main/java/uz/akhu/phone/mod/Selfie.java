@@ -8,6 +8,14 @@ public interface Selfie {
 
    void akhuphone$selfie(DeltaTracker var1);
 
+   static boolean extra() {
+      return Shots.extra;
+   }
+
+   static float angle() {
+      return Shots.angle();
+   }
+
    static boolean now() {
       return Shots.selfie;
    }

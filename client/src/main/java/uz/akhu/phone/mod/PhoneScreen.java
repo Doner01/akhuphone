@@ -16,6 +16,7 @@ import org.lwjgl.system.MemoryStack;
 import uz.akhu.phone.mod.ui.Phone;
 
 final class PhoneScreen extends Screen {
+   private static final int SCAN_R = 21;
    private static final int SCAN_V = 25;
    private static final int SCAN_ENTER = 40;
    private static final int SCAN_ESCAPE = 41;
@@ -48,7 +49,7 @@ final class PhoneScreen extends Screen {
       this.parent = var4;
    }
 
-   private boolean walking() {
+   boolean walking() {
       return (this.walkLocked || this.rightHeld) && this.game.player != null;
    }
 
@@ -207,7 +208,7 @@ final class PhoneScreen extends Screen {
       if (!this.walking()) {
          int[] var5 = this.glass.point(var1, var3);
          boolean var6 = var5[0] >= 0 && var5[1] >= 0 && var5[0] < 540 && var5[1] < 960;
-         this.app.input(var2 -> var2.hover(var6 ? var5[0] : -1, var6 ? var5[1] : -1));
+         this.app.hover(var6 ? var5[0] : -1, var6 ? var5[1] : -1);
       }
    }
 
@@ -310,6 +311,9 @@ final class PhoneScreen extends Screen {
          } else if (var1.key() == 25 && var1.hasControlDownWithQuirk()) {
             String var3 = this.game.keyboardHandler.getClipboard();
             this.app.input(var1x -> var1x.type(var3));
+            return true;
+         } else if (var1.key() == SCAN_R && !this.typing()) {
+            this.app.input(Phone::rotate);
             return true;
          } else {
             Phone.Key var2 = switch (var1.key()) {

@@ -86,6 +86,9 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private boolean speaker = true;
    private volatile float volume = 1.0F;
    private volatile String chosenMic = "";
+   private volatile String chosenSpeaker = "";
+   private boolean listening;
+   private volatile boolean recording;
    private boolean keyMade;
 
    public void onInitializeClient() {
@@ -101,10 +104,16 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       this.voice = new Voice(
          () -> AlSound.mic(this.chosenMic.isEmpty() ? this.micName : this.chosenMic),
          () -> AlSound.speaker(
-            (String)this.game.options.soundDevice().get(), () -> this.volume * this.game.options.getFinalSoundSourceVolume(SoundSource.VOICE)
+            this.chosenSpeaker.isEmpty() ? (String)this.game.options.soundDevice().get() : this.chosenSpeaker, () -> this.volume * this.game.options.getFinalSoundSourceVolume(SoundSource.VOICE)
          ),
          this.game,
-         data -> this.send(Bytes.VOICE, data),
+         data -> {
+            if (this.recording) {
+               this.app.recordVoice(data);
+            } else {
+               this.send(Bytes.VOICE, data);
+            }
+         },
          text -> this.app.input(phone -> phone.note(text))
       );
       this.app = new App(this, this.folder, relay, this.film, this.glass);
@@ -183,18 +192,28 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       this.film.cam(Host.Cam.OFF);
       this.micAllowed = false;
       this.muted = false;
+      this.recording = false;
       this.voice.stop();
       this.keyMade = false;
       this.app.visit();
    }
 
    private void tick() {
+      if (!this.listening && this.game.getSoundManager() != null) {
+         this.listening = true;
+         this.game.getSoundManager().addListener(this::heard);
+      }
+
       while (this.key.consumeClick()) {
          if (this.app.ringing()) {
             this.app.run(this.app::answer);
          }
 
-         this.open();
+         if (this.game.gui.screen() == null) {
+            this.open();
+         } else {
+            this.sameKey();
+         }
       }
 
       if (this.webcam.on() && !this.app.small() && !(this.game.gui.screen() instanceof PhoneScreen)) {
@@ -202,8 +221,21 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       }
    }
 
+   /** Another mod opened something with the same key. Without a word it would look as if the phone were broken. */
+   private void sameKey() {
+      for (KeyMapping other : this.game.options.keyMappings) {
+         if (other != this.key && other.same(this.key) && this.game.player != null) {
+            LOG.warn("The key of the phone is used by {} too", other.getName());
+            this.game.player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+               "akhuphone.same_key", this.key.getTranslatedKeyMessage(), net.minecraft.network.chat.Component.translatable(other.getName())
+            ));
+            return;
+         }
+      }
+   }
+
    private void mic() {
-      this.voice.mic(this.micAllowed && !this.muted);
+      this.voice.mic(this.recording || this.micAllowed && !this.muted);
    }
 
    @Override
@@ -213,6 +245,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
             this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, null));
          }
       });
+   }
+
+   @Override
+   public Path pictures() {
+      return FabricLoader.getInstance().getGameDir().resolve("screenshots");
    }
 
    @Override
@@ -240,6 +277,27 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
             this.webcam.stop();
          }
       });
+   }
+
+   @Override
+   public void record(boolean on) {
+      this.game.execute(() -> {
+         // As with calls, the microphone opens only on the servers in the settings.
+         this.recording = on && this.home();
+         this.mic();
+      });
+   }
+
+   @Override
+   public void hear(byte[] packet) {
+      this.game.execute(() -> this.voice.hear(packet));
+   }
+
+   @Override
+   public void wide(boolean yes) {
+      this.shots.wide(yes);
+      this.webcam.wide(yes);
+      this.glass.wide(yes);
    }
 
    @Override
@@ -328,10 +386,47 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    }
 
    @Override
-   public void voice(boolean on, float loud, String microphone) {
+   public List<String> speakers() {
+      return AlSound.speakers();
+   }
+
+   @Override
+   public void noise(App.Noise noise) {
+      Identifier name = Identifier.tryParse(noise.name());
+      if (name != null) {
+         this.game.execute(() -> this.game.getSoundManager().play(new SimpleSoundInstance(
+            name, SoundSource.VOICE, noise.loud(), noise.pitch(), net.minecraft.util.RandomSource.create(), false, 0,
+            net.minecraft.client.resources.sounds.SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true
+         )));
+      }
+   }
+
+   /** Hears every sound the player hears and passes it on during a call. Sounds from the call itself are VOICE, so nothing goes in circles. */
+   private void heard(net.minecraft.client.resources.sounds.SoundInstance sound, net.minecraft.client.sounds.WeighedSoundEvents set, float range) {
+      SoundSource source = sound.getSource();
+      if (this.app.carries() && !sound.isLooping() && source != SoundSource.VOICE && source != SoundSource.UI && source != SoundSource.MUSIC && source != SoundSource.MASTER) {
+         double loud = Math.min(1.0F, sound.getVolume());
+         if (!sound.isRelative() && this.game.player != null) {
+            double far = Math.sqrt(this.game.player.distanceToSqr(sound.getX(), sound.getY(), sound.getZ()));
+            loud *= 1.0 - far / Math.max(1.0F, range);
+         }
+
+         if (loud > 0.04) {
+            this.app.noise(new App.Noise(sound.getIdentifier().toString(), (float)loud * 0.8F, sound.getPitch()));
+         }
+      }
+   }
+
+   @Override
+   public void voice(boolean on, float loud, String microphone, String output) {
       this.volume = loud;
       this.game.execute(() -> {
          this.speaker = on;
+         if (!this.chosenSpeaker.equals(output)) {
+            this.chosenSpeaker = output;
+            this.voice.newSpeaker();
+         }
+
          if (!this.chosenMic.equals(microphone)) {
             this.chosenMic = microphone;
             this.voice.mic(false);
@@ -343,6 +438,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    @Override
    public List<String> microphones() {
       return AlSound.mics();
+   }
+
+   @Override
+   public boolean inWorld() {
+      return this.game.level != null;
    }
 
    @Override
@@ -399,8 +499,35 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       }
    }
 
+   /** While the phone is open it is alone on the screen: the game does not draw the own hand or what it holds. */
+   public static boolean handBusy() {
+      return mod != null && mod.app != null && mod.app.shown();
+   }
+
+   /** How the player with this number holds a phone: 0 not at all, 1 looking at it, 2 for a selfie, 3 in the own selfie picture. */
+   public static int holds(int entity) {
+      if (mod == null || mod.app == null || mod.game.level == null) {
+         return 0;
+      } else if (mod.game.player != null && mod.game.player.getId() == entity) {
+         return Shots.selfie ? 3 : mod.app.holding();
+      } else {
+         net.minecraft.world.entity.Entity who = mod.home() ? mod.game.level.getEntity(entity) : null;
+         return who == null ? 0 : mod.app.holds(who.getUUID());
+      }
+   }
+
+   private void sway() {
+      if (this.game.player == null) {
+         this.glass.moves(false, 0.0, false);
+      } else {
+         double speed = this.game.player.onGround() ? this.game.player.getDeltaMovement().horizontalDistance() / 0.13 : 0.0;
+         this.glass.moves(true, Math.min(1.3, speed), this.game.gui.screen() instanceof PhoneScreen phone && phone.walking());
+      }
+   }
+
    public static void drawSign(GuiGraphicsExtractor g) {
       if (mod != null && mod.app != null) {
+         mod.sway();
          mod.glass.draw(g, mod.app.shown(), mod.app.small());
          mod.glass
             .marks(g, mod.webcam.on() || mod.webcam.open(), mod.voice.open() && !mod.app.shown(), mod.webcam.preview(), mod.app.shown() || mod.app.small());

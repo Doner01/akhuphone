@@ -43,7 +43,7 @@ import uz.akhu.phone.mod.ui.Phone;
 
 final class App implements Host {
    private static final int PART = 28000;
-   private static final int PARTS = 8;
+   private static final int PARTS = 12;
    private static final Gson GSON = new Gson();
    private final App.Game game;
    private final Path folder;
@@ -56,7 +56,7 @@ final class App implements Host {
       return t;
    });
    private final Phone phone;
-   private final BufferedImage screen = new BufferedImage(540, 960, 3);
+   private final BufferedImage screen = Phone.screen();
    private final Properties saved = new Properties();
    private ScheduledFuture<?> next;
    private volatile boolean shown;
@@ -78,7 +78,29 @@ final class App implements Host {
    private Host.Call call;
    private boolean muted;
    private boolean canSeen;
+   private boolean wide;
+   private final Recorder recorder = new Recorder();
+   private final Map<String, Clip> clips = new LinkedHashMap<String, Clip>(16, 0.75F, true) {
+      @Override
+      protected boolean removeEldestEntry(Entry<String, Clip> eldest) {
+         return this.size() > 8;
+      }
+   };
+   private final java.util.Set<String> waiting = new java.util.HashSet<>();
+   private String wanted = "";
+   private String playing = "";
+   private long playedFrom;
+   private int piece;
+   private BufferedImage frame;
    private int server = 1;
+   private Host.Friends friends = Host.Friends.NONE;
+   private final Map<UUID, Integer> holds = new java.util.concurrent.ConcurrentHashMap<>();
+   private volatile int holding;
+   private int told;
+   private final java.util.concurrent.ConcurrentLinkedQueue<Noise> noises = new java.util.concurrent.ConcurrentLinkedQueue<>();
+   private final java.util.concurrent.atomic.AtomicBoolean carrying = new java.util.concurrent.atomic.AtomicBoolean();
+   private volatile boolean carries;
+   private List<String> speakers;
    private long typed;
    private List<Host.Recent> calls = List.of();
    private String id = "";
@@ -88,6 +110,11 @@ final class App implements Host {
    private boolean refreshing;
    private Host.Cam cam = Host.Cam.OFF;
    private List<String> gallery;
+
+   /** A sound of the game: its name, how loud it is here, and its pitch. */
+   record Noise(String name, float loud, float pitch) {
+   }
+
    private Boolean webcam;
    private List<String> mics;
    private final Map<String, BufferedImage> heads = new HashMap<>();
@@ -99,7 +126,7 @@ final class App implements Host {
 
       @Override
       protected boolean removeEldestEntry(Entry<String, BufferedImage> eldest) {
-         return this.size() > 24;
+         return this.size() > 12;
       }
    };
 
@@ -125,6 +152,8 @@ final class App implements Host {
       }
 
       this.phone = new Phone(this);
+      this.film.filter(this.get("filter", "none"));
+      this.film.recorder(this.recorder::picture);
       this.thread.scheduleWithFixedDelay(() -> this.safe(this::tick), 500L, 500L, TimeUnit.MILLISECONDS);
       this.run(() -> {
          this.voice();
@@ -176,7 +205,7 @@ final class App implements Host {
          if (yes) {
             // A camera or microphone may have been plugged in since the last time.
             this.webcam = this.webcam == Boolean.FALSE ? null : this.webcam;
-            this.mics = null;
+            this.mics = this.speakers = null;
             p.open();
          } else {
             p.close();
@@ -184,6 +213,7 @@ final class App implements Host {
 
          this.link.watch(yes && !this.home);
          this.idle();
+         this.hold();
       });
    }
 
@@ -206,6 +236,12 @@ final class App implements Host {
          this.reads.clear();
          this.writing.clear();
          this.calls = List.of();
+         this.friends = Host.Friends.NONE;
+         this.holds.clear();
+         this.waiting.clear();
+         this.recordDrop();
+         this.stopPlaying();
+         this.told = 0;
          this.photos.values().removeIf(p -> p == null);
          this.muted = false;
          this.end();
@@ -226,8 +262,19 @@ final class App implements Host {
       this.next = this.thread.schedule(() -> this.safe(this::paint), 0L, TimeUnit.MILLISECONDS);
    }
 
+   /** The mouse moves up to a thousand times a second, so the phone is drawn again only when something changes. */
+   void hover(int x, int y) {
+      this.run(() -> {
+         if (this.phone.hover(x, y)) {
+            this.changed();
+         }
+      });
+   }
+
    private void paint() {
+      long start = System.nanoTime();
       this.ringing = this.call != null && this.call.state().equals("ringing");
+      this.carries = this.home && this.server >= 4 && this.call != null && this.call.state().equals("on") && !this.muted && this.get("callsounds", "on").equals("on");
       this.small = this.call != null && (this.call.state().equals("on") || this.call.state().equals("calling"));
       int wait = 250;
 
@@ -237,11 +284,17 @@ final class App implements Host {
             this.glass.screen(this.screen, this.phone.video(), this.get("case", "E02020"));
          }
 
+         if (this.wide != this.phone.wide()) {
+            this.wide = this.phone.wide();
+            this.game.wide(this.wide);
+         }
+
          this.typing = this.phone.typing();
          this.glass.banner(this.phone.banner());
       } finally {
          // One bad picture must not freeze the phone.
-         this.next = this.thread.schedule(() -> this.safe(this::paint), (long)wait, TimeUnit.MILLISECONDS);
+         long spent = (System.nanoTime() - start) / 1000000L;
+         this.next = this.thread.schedule(() -> this.safe(this::paint), Math.max(1L, wait - spent), TimeUnit.MILLISECONDS);
       }
    }
 
@@ -281,7 +334,7 @@ final class App implements Host {
       } else if (this.me == null && System.currentTimeMillis() - this.asked > 3000L) {
          this.asked = System.currentTimeMillis();
          this.open.clear();
-         this.ask("hello", null, a -> {
+         this.ask("hello", with("v", 4), a -> {
             if (a.has("me")) {
                this.me = a.get("name").getAsString();
                this.id = a.get("me").getAsString();
@@ -296,6 +349,12 @@ final class App implements Host {
                }
 
                this.refresh();
+               this.loadFriends();
+               if (a.has("holds")) {
+                  a.getAsJsonObject("holds").entrySet().forEach(e -> this.holds.put(UUID.fromString(e.getKey()), e.getValue().getAsInt()));
+               }
+
+               this.hold();
                if (this.shown) {
                   this.phone.again();
                }
@@ -420,7 +479,27 @@ final class App implements Host {
 
             if (!line.mine()) {
                this.seen(chat);
-               this.message(chat, o.get("name").getAsString(), line.kind().equals("p") ? "Photo" : line.text());
+               this.message(chat, o.get("name").getAsString(), Phone.words(line));
+            }
+            break;
+         case "noise":
+            if (this.call != null && this.call.state().equals("on") && this.get("callsounds", "on").equals("on") && this.get("speaker", "on").equals("on")) {
+               float loud = this.level();
+               for (var one : o.getAsJsonArray("s")) {
+                  JsonArray s = one.getAsJsonArray();
+                  this.game.noise(new Noise(s.get(0).getAsString(), Math.clamp(s.get(1).getAsFloat(), 0.0F, 1.0F) * loud, s.get(2).getAsFloat()));
+               }
+            }
+            break;
+         case "hold":
+            this.holds.put(UUID.fromString(o.get("id").getAsString()), o.get("how").getAsInt());
+            break;
+         case "friends":
+            this.loadFriends();
+            String did = o.get("what").getAsString();
+            if (!did.equals("gone") && !this.get("quiet", "off").equals("on")) {
+               this.phone.asked(o.get("id").getAsString(), o.get("name").getAsString(), did.equals("yes"));
+               this.sound("message");
             }
             break;
          case "typing":
@@ -452,6 +531,9 @@ final class App implements Host {
                .map(c -> c.id().equals(p.id()) ? new Host.Chat(c.id(), c.name(), p.online(), c.unread(), c.time(), c.last(), c.mine(), c.group()) : c)
                .toList();
             this.heads.remove(p.id());
+            if (!p.online()) {
+               this.holds.remove(UUID.fromString(p.id()));
+            }
             break;
          case "call":
             this.call(o);
@@ -478,6 +560,11 @@ final class App implements Host {
       boolean before = this.call != null && this.call.state().equals("on");
       if (state.equals("on") && before) {
          since = this.call.since();
+      }
+
+      if (!state.equals("ended")) {
+         this.recordDrop();
+         this.stopPlaying();
       }
 
       this.call = new Host.Call(
@@ -533,7 +620,8 @@ final class App implements Host {
 
    @Override
    public void zoom(double to) {
-      this.zoom = Math.clamp(to, 1.0, 4.0);
+      // A webcam cannot see more than it sees.
+      this.zoom = Math.clamp(to, this.cam == Host.Cam.WEBCAM ? 1.0 : 0.5, 4.0);
       this.lens();
    }
 
@@ -545,9 +633,11 @@ final class App implements Host {
    private void film(Host.Cam to) {
       if (this.cam != to) {
          this.cam = to;
-         if (to == Host.Cam.OFF) {
+         if (to == Host.Cam.OFF || to == Host.Cam.WEBCAM && this.zoom < 1.0) {
             this.zoom = 1.0;
          }
+
+         this.hold();
 
          this.lens();
          this.film.cam(to);
@@ -569,23 +659,47 @@ final class App implements Host {
 
    void photoPart(byte[] data) {
       this.run(() -> {
-         if (data.length > 18 && data.length <= 28018) {
-            String id = HexFormat.of().formatHex(data, 0, 16);
-            int part = data[16];
-            int count = data[17];
-            if (count >= 1 && count <= 8 && part >= 0 && part < count && this.photos.containsKey(id) && this.photos.get(id) == null) {
-               byte[][] all = this.coming.compute(id, (k, v) -> (byte[][])(v != null && v.length == count ? v : new byte[count][]));
-               all[part] = Arrays.copyOfRange(data, 18, data.length);
-               if (Arrays.stream(all).allMatch(p -> p != null)) {
-                  this.coming.remove(id);
-                  ByteBuffer whole = ByteBuffer.allocate(Arrays.stream(all).mapToInt(p -> p.length).sum());
-                  Arrays.stream(all).forEach(whole::put);
-                  this.photos.put(id, Pictures.read(whole.array()));
-                  this.changed();
-               }
+         if (data.length <= 18 || data.length > 28018) {
+            return;
+         }
+
+         String id = HexFormat.of().formatHex(data, 0, 16);
+         int part = data[16];
+         int count = data[17];
+         boolean clip = this.waiting.contains(id);
+         boolean photo = this.photos.containsKey(id) && this.photos.get(id) == null && count <= PARTS;
+         if (count < 1 || part < 0 || part >= count || !clip && !photo) {
+            return;
+         }
+
+         byte[][] all = this.coming.compute(id, (k, v) -> (byte[][])(v != null && v.length == count ? v : new byte[count][]));
+         all[part] = Arrays.copyOfRange(data, 18, data.length);
+         if (Arrays.stream(all).allMatch(p -> p != null)) {
+            this.coming.remove(id);
+            ByteBuffer whole = ByteBuffer.allocate(Arrays.stream(all).mapToInt(p -> p.length).sum());
+            Arrays.stream(all).forEach(whole::put);
+            if (clip) {
+               this.arrived(id, Clip.read(whole.array()));
+            } else {
+               this.photos.put(id, Pictures.read(whole.array()));
             }
+
+            this.changed();
          }
       });
+   }
+
+   private void arrived(String id, Clip clip) {
+      this.waiting.remove(id);
+      if (clip == null) {
+         this.phone.note("This recording cannot be played.");
+      } else {
+         this.clips.put(id, clip);
+         this.photos.remove(id);
+         if (this.wanted.equals(id)) {
+            this.play(id);
+         }
+      }
    }
 
    @Override
@@ -639,7 +753,7 @@ final class App implements Host {
       if (!this.home) {
          return "This works on AKHU SMP only.";
       } else {
-         return this.me == null ? "Connecting..." : (this.server < 2 ? "This needs a newer server." : null);
+         return this.me == null ? "Connecting..." : (this.server < 3 ? "This needs a newer server." : null);
       }
    }
 
@@ -659,6 +773,95 @@ final class App implements Host {
       if (now - this.typed > 2000L && this.noExtras() == null && !chat.equals(Link.ALL) && this.chats.stream().noneMatch(c -> c.group() && c.id().equals(chat))) {
          this.typed = now;
          this.order("typing", "chat", chat);
+      }
+   }
+
+   /** Whether the sounds of the game go to the one on the other end right now. */
+   boolean carries() {
+      return this.carries;
+   }
+
+   /** Called for every sound the player hears. A few of them travel together. */
+   void noise(Noise noise) {
+      this.noises.add(noise);
+      if (this.carrying.compareAndSet(false, true)) {
+         try {
+            this.thread.schedule(() -> this.safe(this::carry), 60L, TimeUnit.MILLISECONDS);
+         } catch (RejectedExecutionException e) {
+            this.noises.clear();
+         }
+      }
+   }
+
+   private void carry() {
+      this.carrying.set(false);
+      Map<String, Noise> loudest = new LinkedHashMap<>();
+      for (Noise noise = this.noises.poll(); noise != null; noise = this.noises.poll()) {
+         loudest.merge(noise.name(), noise, (a, b) -> a.loud() >= b.loud() ? a : b);
+      }
+
+      if (this.carries && !loudest.isEmpty()) {
+         JsonArray all = new JsonArray();
+         loudest.values().stream().sorted(Comparator.comparing(noise -> -noise.loud())).limit(10L).forEach(noise -> {
+            JsonArray one = new JsonArray();
+            one.add(noise.name());
+            one.add(Math.round(noise.loud() * 100.0F) / 100.0F);
+            one.add(Math.round(noise.pitch() * 100.0F) / 100.0F);
+            all.add(one);
+         });
+         JsonObject o = new JsonObject();
+         o.addProperty("do", "noise");
+         o.add("s", all);
+         this.game.send(GSON.toJson(o).getBytes(StandardCharsets.UTF_8));
+      }
+   }
+
+   /** How somebody holds a phone: 0 not at all, 1 looking at it, 2 for a selfie. */
+   int holds(UUID who) {
+      return this.holds.getOrDefault(who, 0);
+   }
+
+   int holding() {
+      return this.holding;
+   }
+
+   /** Lets the others see the phone in the hand. */
+   private void hold() {
+      this.holding = this.shown ? (this.cam == Host.Cam.SELFIE ? 2 : 1) : 0;
+      if (this.holding != this.told && this.noExtras() == null) {
+         this.told = this.holding;
+         this.order("hold", "how", this.holding);
+      }
+   }
+
+   private void loadFriends() {
+      if (this.noExtras() == null) {
+         this.ask("friends", null, a -> {
+            if (a.has("requests")) {
+               this.friends = GSON.fromJson(a, Host.Friends.class);
+               this.set("onlyfriends", this.friends.onlyFriends() ? "on" : "off", false);
+               this.set("hideseen", this.friends.hideSeen() ? "on" : "off", false);
+            }
+         });
+      }
+   }
+
+   @Override
+   public Host.Friends friends() {
+      return this.home ? this.friends : Host.Friends.NONE;
+   }
+
+   @Override
+   public void friend(String who, String what) {
+      if (this.extras()) {
+         this.ask("friend", with("who", who, "what", what), a -> this.loadFriends());
+      }
+   }
+
+   @Override
+   public void block(String who, boolean on) {
+      if (this.extras()) {
+         this.ask("block", with("who", who, "on", on), a -> this.loadFriends());
       }
    }
 
@@ -793,7 +996,13 @@ final class App implements Host {
          this.phone.note("Photos work on AKHU SMP only.");
       } else {
          try {
-            byte[] data = Files.readAllBytes(this.photoFile(photo));
+            boolean clip = this.isClip(photo);
+         if (clip && this.server < 5) {
+            this.phone.note("This needs a newer server.");
+            return;
+         }
+
+         byte[] data = Files.readAllBytes(clip ? this.clipFile(photo) : this.photoFile(photo));
             int count = (data.length + 28000 - 1) / 28000;
 
             for (int i = 0; i < count; i++) {
@@ -801,7 +1010,7 @@ final class App implements Host {
                this.game.sendPhoto(ByteBuffer.allocate(18 + part.length).put(HexFormat.of().parseHex(photo)).put((byte)i).put((byte)count).put(part).array());
             }
 
-            this.order("photo", "to", chat, "photo", photo);
+            this.order("photo", "to", chat, "photo", photo, "kind", clip ? (this.clip(photo) != null && this.clip(photo).video() ? "v" : "a") : "p");
          } catch (IOException var7) {
             this.phone.note("This photo is gone.");
          }
@@ -855,7 +1064,10 @@ final class App implements Host {
          this.photos.put(photo, null);
 
          try {
-            if (Files.exists(this.photoFile(photo))) {
+            if (this.isClip(photo)) {
+            Clip clip = this.clip(photo);
+            this.photos.put(photo, clip == null ? null : clip.first());
+         } else if (Files.exists(this.photoFile(photo))) {
                this.photos.put(photo, Pictures.read(Files.readAllBytes(this.photoFile(photo))));
             } else if (this.home) {
                this.order("get", "photo", photo);
@@ -874,9 +1086,9 @@ final class App implements Host {
    public List<String> gallery() {
       if (this.gallery == null) {
          try (Stream<Path> files = Files.list(this.folder.resolve("photos"))) {
-            this.gallery = files.filter(f -> f.toString().endsWith(".jpg"))
+            this.gallery = files.filter(f -> f.toString().endsWith(".jpg") || f.toString().endsWith(".clip"))
                .sorted(Comparator.<Path, Long>comparing(f -> f.toFile().lastModified()).reversed())
-               .map(f -> f.getFileName().toString().replace(".jpg", ""))
+               .map(f -> f.getFileName().toString().replace(".jpg", "").replace(".clip", ""))
                .filter(App::ours)
                .toList();
          } catch (IOException var6) {
@@ -889,7 +1101,10 @@ final class App implements Host {
 
    @Override
    public void takePhoto() {
-      this.game.photo(image -> this.run(() -> {
+      // A webcam picture has its filter already.
+      String filter = this.cam == Host.Cam.WEBCAM ? "none" : this.get("filter", "none");
+      this.game.photo(taken -> this.run(() -> {
+         BufferedImage image = taken == null ? null : Filters.apply(taken, filter);
          byte[] name = new byte[16];
          ThreadLocalRandom.current().nextBytes(name);
          String id = HexFormat.of().formatHex(name);
@@ -899,7 +1114,7 @@ final class App implements Host {
                throw new IOException("No picture");
             }
 
-            Files.write(this.photoFile(id), Pictures.jpeg(image, 0.85F, 204800));
+            Files.write(this.photoFile(id), Pictures.jpeg(image, 0.92F, 320000));
             this.photos.put(id, image);
             this.gallery = null;
          } catch (IOException var5) {
@@ -910,10 +1125,201 @@ final class App implements Host {
       }));
    }
 
+   private Path clipFile(String id) throws IOException {
+      return this.photoFile(id).resolveSibling(id + ".clip");
+   }
+
+   @Override
+   public boolean isClip(String id) {
+      try {
+         return this.clips.containsKey(id) || ours(id) && Files.exists(this.clipFile(id));
+      } catch (IOException e) {
+         return false;
+      }
+   }
+
+   private Clip clip(String id) {
+      if (!this.clips.containsKey(id) && this.isClip(id)) {
+         try {
+            Clip clip = Clip.read(Files.readAllBytes(this.clipFile(id)));
+            if (clip != null) {
+               this.clips.put(id, clip);
+            }
+         } catch (IOException e) {
+            AkhuPhoneMod.LOG.debug("Clip", e);
+         }
+      }
+
+      return this.clips.get(id);
+   }
+
+   @Override
+   public int clipLength(String id) {
+      Clip clip = this.clips.get(id);
+      return clip == null ? -1 : clip.length;
+   }
+
+   @Override
+   public void record(boolean video) {
+      if (this.call != null && !this.call.state().equals("ended")) {
+         this.phone.note("Not during a call.");
+      } else if (!video && !this.extras()) {
+         return;
+      } else {
+         this.stopPlaying();
+         this.recorder.start(video);
+         this.game.record(true);
+      }
+   }
+
+   void recordVoice(byte[] packet) {
+      this.recorder.voice(packet);
+   }
+
+   @Override
+   public String recording() {
+      return !this.recorder.on() ? "" : (this.recorder.video() ? "video" : "voice");
+   }
+
+   @Override
+   public int recorded() {
+      return this.recorder.time();
+   }
+
+   @Override
+   public boolean recordFull() {
+      return this.recorder.full();
+   }
+
+   @Override
+   public void recordDrop() {
+      if (this.recorder.on()) {
+         this.recorder.stop();
+         this.game.record(false);
+      }
+   }
+
+   @Override
+   public void recordEnd(Consumer<String> done) {
+      byte[] data = this.recorder.stop();
+      this.game.record(false);
+      if (data == null) {
+         this.phone.note("Too short, or no sound from the microphone.");
+      } else {
+         byte[] name = new byte[16];
+         ThreadLocalRandom.current().nextBytes(name);
+         String id = HexFormat.of().formatHex(name);
+
+         try {
+            Files.write(this.clipFile(id), data);
+            this.gallery = null;
+            done.accept(id);
+         } catch (IOException e) {
+            this.phone.note("The recording did not work.");
+         }
+      }
+   }
+
+   @Override
+   public void play(String id) {
+      if (this.call != null && !this.call.state().equals("ended")) {
+         this.phone.note("Not during a call.");
+         return;
+      }
+
+      Clip clip = this.clip(id);
+      this.wanted = id;
+      if (clip == null) {
+         if (this.home && this.waiting.add(id)) {
+            this.order("get", "photo", id);
+         }
+      } else {
+         this.wanted = "";
+         this.playing = id;
+         this.playedFrom = System.currentTimeMillis();
+         this.piece = 0;
+         this.frame = clip.first();
+         this.playOn(id, clip);
+      }
+   }
+
+   private void playOn(String id, Clip clip) {
+      if (this.playing.equals(id) && this.clips.get(id) == clip) {
+         long now = System.currentTimeMillis() - this.playedFrom;
+         byte[] picture = null;
+         while (this.piece < clip.pieces.size() && clip.pieces.get(this.piece).time() <= now) {
+            Clip.Piece next = clip.pieces.get(this.piece++);
+            if (next.voice()) {
+               this.game.hear(next.data());
+            } else {
+               picture = next.data();
+            }
+         }
+
+         if (picture != null) {
+            BufferedImage image = Pictures.read(picture);
+            this.frame = image == null ? this.frame : image;
+            this.changed();
+         }
+
+         if (now >= clip.length) {
+            this.playing = "";
+            this.changed();
+         } else {
+            this.thread.schedule(() -> this.safe(() -> this.playOn(id, clip)), 15L, TimeUnit.MILLISECONDS);
+         }
+      }
+   }
+
+   @Override
+   public void stopPlaying() {
+      this.playing = this.wanted = "";
+   }
+
+   @Override
+   public String playing() {
+      return this.playing;
+   }
+
+   @Override
+   public double progress() {
+      Clip clip = this.clips.get(this.playing);
+      return clip == null ? 0.0 : Math.clamp((double)(System.currentTimeMillis() - this.playedFrom) / clip.length, 0.0, 1.0);
+   }
+
+   @Override
+   public BufferedImage frame(String id) {
+      return this.playing.equals(id) ? this.frame : this.photo(id);
+   }
+
+   @Override
+   public void savePhoto(String photo) {
+      try {
+         Path to = this.game.pictures();
+         Files.createDirectories(to);
+         String name = "phone_" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss"));
+         BufferedImage image = this.photos.get(photo);
+         if (Files.exists(this.photoFile(photo))) {
+            Files.copy(this.photoFile(photo), to.resolve(name + ".jpg"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+         } else if (image != null) {
+            Files.write(to.resolve(name + ".jpg"), Pictures.jpeg(image, 0.92F));
+         } else {
+            throw new IOException("Not loaded");
+         }
+
+         this.phone.note("Saved in the screenshots folder.");
+      } catch (IOException e) {
+         AkhuPhoneMod.LOG.warn("Saving a photo", e);
+         this.phone.note("The photo cannot be saved.");
+      }
+   }
+
    @Override
    public void deletePhoto(String photo) {
       try {
          Files.deleteIfExists(this.photoFile(photo));
+      Files.deleteIfExists(this.clipFile(photo));
+      this.clips.remove(photo);
       } catch (IOException var3) {
          this.phone.note("The photo cannot be deleted.");
       }
@@ -981,6 +1387,11 @@ final class App implements Host {
    }
 
    @Override
+   public boolean inWorld() {
+      return this.game.inWorld();
+   }
+
+   @Override
    public boolean hasWebcam() {
       if (this.webcam == null) {
          this.webcam = false;
@@ -1007,6 +1418,15 @@ final class App implements Host {
       return this.mics;
    }
 
+   @Override
+   public List<String> speakers() {
+      if (this.speakers == null) {
+         this.speakers = Stream.concat(Stream.of("Standard"), this.game.speakers().stream()).toList();
+      }
+
+      return this.speakers;
+   }
+
    private Path file() {
       return this.folder.resolve("phone.properties");
    }
@@ -1022,6 +1442,19 @@ final class App implements Host {
    }
 
    private void set(String key, String value, boolean tell) {
+      if (tell && (key.equals("onlyfriends") || key.equals("hideseen"))) {
+         // The server keeps these two, so they cannot be changed without it.
+         if (!this.extras()) {
+            return;
+         }
+
+         this.order("privacy", key.equals("onlyfriends") ? "onlyFriends" : "hideSeen", value.equals("on"));
+      }
+
+      if (key.equals("filter")) {
+         this.film.filter(value);
+      }
+
       if (!value.equals(this.saved.getProperty(key))) {
          this.saved.setProperty(key, value);
 
@@ -1047,16 +1480,20 @@ final class App implements Host {
       }
    }
 
-   private void voice() {
-      float volume;
+   private float level() {
       try {
-         volume = Math.clamp(Float.parseFloat(this.get("volume", "100")) / 100.0F, 0.0F, 1.0F);
-      } catch (NumberFormatException var3) {
-         volume = 1.0F;
+         return Math.clamp(Float.parseFloat(this.get("volume", "100")) / 100.0F, 0.0F, 1.0F);
+      } catch (NumberFormatException e) {
+         return 1.0F;
       }
+   }
+
+   private void voice() {
+      float volume = this.level();
+      String output = this.get("output", "Standard");
 
       String mic = this.get("microphone", "Standard");
-      this.game.voice(this.get("speaker", "on").equals("on"), volume, mic.equals("Standard") ? "" : mic);
+      this.game.voice(this.get("speaker", "on").equals("on"), volume, mic.equals("Standard") ? "" : mic, output.equals("Standard") ? "" : output);
    }
 
    @Override
@@ -1083,15 +1520,37 @@ final class App implements Host {
 
       void mute(boolean var1);
 
-      void voice(boolean var1, float var2, String var3);
+      void voice(boolean on, float loud, String microphone, String speaker);
+
+      /** Plays a sound from the other end of a call. */
+      void noise(Noise noise);
+
+      List<String> speakers();
 
       List<String> microphones();
 
       boolean hasWebcam();
 
+      default boolean inWorld() {
+         return true;
+      }
+
       void sound(String var1);
 
       void open();
+
+      /** The folder for the screenshots of the game. */
+      Path pictures();
+
+      /** Opens the microphone for a recording, or closes it. */
+      void record(boolean on);
+
+      /** Plays a piece of a recorded voice. */
+      void hear(byte[] packet);
+
+      /** Turns the phone and its cameras on their side, or back. */
+      default void wide(boolean yes) {
+      }
 
       default void camera(double zoom, boolean smooth) {
       }

@@ -25,8 +25,8 @@ abstract class CameraMixin {
       cancellable = true
    )
    private void akhuphone$angle(float time, CallbackInfoReturnable<Float> info) {
-      if (Selfie.now()) {
-         info.setReturnValue(60.0F);
+      if (Selfie.extra()) {
+         info.setReturnValue(Selfie.angle());
       }
    }
 }

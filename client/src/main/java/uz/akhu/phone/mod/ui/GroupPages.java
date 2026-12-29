@@ -54,7 +54,7 @@ final class GroupPages {
       Ui.fill(g, new java.awt.geom.Rectangle2D.Double(106.0, y + 79.0, 434.0, 1.0), Ui.LINE);
    }
 
-   private void wide(Graphics2D g, String id, String label, double y, Color c, Color ink, Runnable act) {
+   void wide(Graphics2D g, String id, String label, double y, Color c, Color ink, Runnable act) {
       int s = this.phone.hot(id, 28.0, y, 484.0, 56.0, () -> this.phone.click(act));
       Ui.fill(g, Ui.round(28.0, y, 484.0, 56.0, 28.0), s > 0 ? Ui.mix(c, Color.BLACK, s == 2 ? 0.2 : 0.08) : c);
       Ui.text(g, Words.of(label), 270.0, y + 36.0, 2, 23.0, ink, 1);

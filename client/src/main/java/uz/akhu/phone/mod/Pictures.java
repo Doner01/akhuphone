@@ -16,14 +16,14 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 final class Pictures {
-   private static final int BIGGEST_SIDE = 1280;
+   private static final int BIGGEST_SIDE = 1600;
 
    private Pictures() {
    }
 
-   static BufferedImage phone(byte[] rgb, int width, int height) {
-      int toW = 480;
-      int toH = 854;
+   static BufferedImage phone(byte[] rgb, int width, int height, boolean wide) {
+      int toW = wide ? Shots.H : Shots.W;
+      int toH = wide ? Shots.W : Shots.H;
       int w = Math.max(1, Math.min(width, height * toW / toH));
       int h = Math.max(1, Math.min(height, width * toH / toW));
       BufferedImage box = new BufferedImage(w, h, 1);
@@ -93,7 +93,7 @@ final class Pictures {
             reader.setInput(in, true, true);
             int wx = reader.getWidth(0);
             int h = reader.getHeight(0);
-            return wx <= 1280 && h <= 1280 ? scale(reader.read(0), wx, h) : null;
+            return wx <= BIGGEST_SIDE && h <= BIGGEST_SIDE ? scale(reader.read(0), wx, h) : null;
          } catch (RuntimeException | IOException var13) {
             w = null;
          } finally {

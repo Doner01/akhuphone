@@ -8,7 +8,8 @@ import java.util.Arrays;
 
 final class Codec {
    static final int RATE = 48000;
-   static final int FRAME = 1920;
+   /** 20 milliseconds. */
+   static final int FRAME = 960;
    static final int BIGGEST = 500;
 
    private Codec() {
@@ -16,7 +17,7 @@ final class Codec {
 
    static final class Gate {
       private static final double LOUD = 180.0;
-      private static final int HOLD = 12;
+      private static final int HOLD = 24;
       private int left;
 
       boolean open(short[] sound) {
@@ -26,7 +27,7 @@ final class Codec {
             sum += s * s;
          }
 
-         this.left = Math.sqrt(sum / sound.length) > 180.0 ? 12 : this.left - 1;
+         this.left = Math.sqrt(sum / sound.length) > 180.0 ? HOLD : this.left - 1;
          return this.left > 0;
       }
    }
@@ -43,7 +44,7 @@ final class Codec {
                }
 
                int n = this.opus.decode(packet, 0, packet.length, this.room, 0, this.room.length, false);
-               return n == 1920 ? Arrays.copyOf(this.room, 1920) : null;
+               return n == FRAME ? Arrays.copyOf(this.room, FRAME) : null;
             } catch (RuntimeException | AssertionError | OpusException var3) {
                this.opus = null;
                return null;
@@ -65,7 +66,7 @@ final class Codec {
       }
 
       byte[] encode(short[] sound) throws OpusException {
-         return Arrays.copyOf(this.room, this.opus.encode(sound, 0, 1920, this.room, 0, 500));
+         return Arrays.copyOf(this.room, this.opus.encode(sound, 0, FRAME, this.room, 0, 500));
       }
    }
 }

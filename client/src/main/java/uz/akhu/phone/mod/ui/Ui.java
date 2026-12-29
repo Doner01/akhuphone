@@ -242,6 +242,11 @@ final class Ui {
       g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
       g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      if (img.getWidth() * 960 == img.getHeight() * 540) {
+         // Every page is made for 540 x 960 and drawn as sharp as the picture is big.
+         g.scale(img.getWidth() / 540.0, img.getHeight() / 960.0);
+      }
+
       return g;
    }
 
@@ -335,8 +340,25 @@ final class Ui {
       return w;
    }
 
+   /** While true the phone lies on its side, so icons and centred texts turn in their places. */
+   static boolean tilt;
+
    static void text(Graphics2D g, String s, double x, double y, int weight, double size, Color colour, int align) {
+      if (tilt && align == 1) {
+         tilt = false;
+         AffineTransform old = g.getTransform();
+         g.rotate(Math.PI / 2.0, x, y - size * 0.36);
+         text(g, s, x, y, weight, size, colour, align);
+         g.setTransform(old);
+         tilt = true;
+         return;
+      }
+
       Color c = ink(colour);
+      if (drawn != null) {
+         drawn.add(s);
+      }
+
       if (!s.isEmpty()) {
          double total = width(s, weight, size);
          double at = align == 1 ? x - total / 2.0 : (align == 2 ? x - total : x);
@@ -453,6 +475,8 @@ final class Ui {
 
    /** While true, papers become dark and inks light. Colours like blue or red stay. */
    static boolean night;
+   /** Tests can put a set here to see every text that is drawn. */
+   static Set<String> drawn;
 
    private static boolean neutral(Color c) {
       int most = Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue()));

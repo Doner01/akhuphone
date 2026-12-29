@@ -101,6 +101,11 @@ final class Store {
       }
    }
 
+   /** Whether messages of this kind have a file: photos, videos and voice messages. */
+   static boolean file(char kind) {
+      return kind == 'p' || kind == 'v' || kind == 'a';
+   }
+
    private Set<String> used() {
       HashSet<String> var1 = new HashSet<>();
 
@@ -109,7 +114,7 @@ final class Store {
          var1.add(var3.picture);
       }
 
-      this.chats.values().forEach(var1x -> var1x.stream().filter(var0x -> var0x.kind == 'p').forEach(var1xx -> var1.add(var1xx.text)));
+      this.chats.values().forEach(var1x -> var1x.stream().filter(var0x -> file(var0x.kind)).forEach(var1xx -> var1.add(var1xx.text)));
       return var1;
    }
 
@@ -161,6 +166,10 @@ final class Store {
          var3.map = var2.getInt("map", -1);
          var3.photos.addAll(var2.getStringList("photos"));
          var2.getStringList("blocked").forEach(id -> var3.blocked.add(UUID.fromString(id)));
+         var2.getStringList("friends").forEach(id -> var3.friends.add(UUID.fromString(id)));
+         var2.getStringList("asked").forEach(id -> var3.asked.add(UUID.fromString(id)));
+         var3.onlyFriends = var2.getBoolean("only-friends");
+         var3.hideSeen = var2.getBoolean("hide-seen");
          ConfigurationSection var4 = var2.getConfigurationSection("read");
          if (var4 != null) {
             var4.getKeys(false).forEach(var2x -> var3.read.put(var2x, var4.getLong(var2x)));
@@ -283,6 +292,11 @@ final class Store {
       return group != null ? group.name : (var1.equals(ALL) ? "AKHU SMP" : this.person(var1).name);
    }
 
+   /** Everybody who waits for an answer from somebody this player asked. */
+   List<UUID> askedBy(UUID me) {
+      return this.people.entrySet().stream().filter(entry -> entry.getValue().asked.contains(me)).map(Entry::getKey).toList();
+   }
+
    List<UUID> everybody() {
       return this.people
          .entrySet()
@@ -303,6 +317,10 @@ final class Store {
       var3.set("map", var2.map);
       var3.set("photos", new ArrayList<>(var2.photos));
       var3.set("blocked", var2.blocked.stream().map(UUID::toString).toList());
+      var3.set("friends", var2.friends.stream().map(UUID::toString).toList());
+      var3.set("asked", var2.asked.stream().map(UUID::toString).toList());
+      var3.set("only-friends", var2.onlyFriends);
+      var3.set("hide-seen", var2.hideSeen);
       var2.read.forEach((var1x, var2x) -> var3.set("read." + var1x, var2x));
       String var4 = var3.saveToString();
       this.later(() -> replace(this.peopleFolder.resolve(var1 + ".yml"), var4));
@@ -378,7 +396,7 @@ final class Store {
    boolean delete(UUID me, UUID chat, long time) {
       String key = this.key(me, chat);
       List<Store.Message> all = this.chats.getOrDefault(key, List.of());
-      Store.Message line = all.stream().filter(m -> m.time == time && m.from.equals(me) && "tpl".indexOf(m.kind) >= 0).findFirst().orElse(null);
+      Store.Message line = all.stream().filter(m -> m.time == time && m.from.equals(me) && (file(m.kind) || m.kind == 't' || m.kind == 'l')).findFirst().orElse(null);
       if (line == null) {
          return false;
       } else {
@@ -386,7 +404,7 @@ final class Store {
          this.old.remove(key);
          String text = String.join("", all.stream().map(Store::line).toList());
          this.later(() -> replace(this.chatFolder.resolve(key), text));
-         if (line.kind == 'p') {
+         if (file(line.kind)) {
             this.forget(line.text);
          }
 
@@ -539,6 +557,11 @@ final class Store {
       int map = -1;
       final List<String> photos = new ArrayList<>();
       final Set<UUID> blocked = new HashSet<>();
+      final Set<UUID> friends = new java.util.LinkedHashSet<>();
+      /** Players who asked this one to be friends and wait for an answer. */
+      final Set<UUID> asked = new java.util.LinkedHashSet<>();
+      boolean onlyFriends;
+      boolean hideSeen;
       final Map<String, Long> read = new HashMap<>();
    }
 }

@@ -9,6 +9,52 @@ final class Words {
    static final String[][] LANGUAGES = new String[][]{{"en", "English"}, {"uz", "O'zbekcha"}, {"ru", "Русский"}};
    /** English, Uzbek, Russian. */
    static final String[][] TEXTS = new String[][]{
+      {"wants to be your friend", "siz bilan do'st bo'lmoqchi", "хочет дружить с вами"},
+      {"is your friend now", "endi sizning do'stingiz", "теперь ваш друг"},
+      {"friend", "do'st", "друг"},
+      {"blocked", "bloklangan", "заблокирован"},
+      {"Profile", "Profil", "Профиль"},
+      {"Message", "Xabar yozish", "Написать"},
+      {"Add friend", "Do'stlikka taklif qilish", "Добавить в друзья"},
+      {"Accept friend request", "Taklifni qabul qilish", "Принять заявку"},
+      {"Request sent. Click to take it back", "Taklif yuborildi. Qaytarish uchun bosing", "Заявка отправлена. Нажмите, чтобы отменить"},
+      {"Remove friend", "Do'stlikdan chiqarish", "Удалить из друзей"},
+      {"Block", "Bloklash", "Заблокировать"},
+      {"Unblock", "Blokdan chiqarish", "Разблокировать"},
+      {"Privacy", "Maxfiylik", "Приватность"},
+      {"Only friends", "Faqat do'stlar", "Только друзья"},
+      {"Others cannot write or call", "Boshqalar yoza va qo'ng'iroq qila olmaydi", "Другие не могут писать и звонить"},
+      {"Hide \"Seen\"", "\"Ko'rildi\"ni yashirish", "Скрыть «Прочитано»"},
+      {"Nobody sees when you read", "O'qiganingizni hech kim ko'rmaydi", "Никто не видит, что вы прочитали"},
+      {"Normal", "Oddiy", "Обычный"},
+      {"Vivid", "Yorqin", "Яркий"},
+      {"Warm", "Iliq", "Тёплый"},
+      {"Cold", "Sovuq", "Холодный"},
+      {"Old photo look", "Eski surat", "Старое фото"},
+      {"Black and white", "Oq-qora", "Чёрно-белый"},
+      {"Night", "Tun", "Ночь"},
+      {"Save", "Saqlash", "Сохранить"},
+      {"Saved in the screenshots folder.", "Screenshots papkasiga saqlandi.", "Сохранено в папке screenshots."},
+      {"The photo cannot be saved.", "Rasmni saqlab bo'lmadi.", "Не удалось сохранить фото."},
+      {"This player is not known.", "Bu o'yinchi topilmadi.", "Этот игрок неизвестен."},
+      {"This request is gone.", "Bu taklif endi yo'q.", "Этой заявки больше нет."},
+      {"This message is gone.", "Bu xabar endi yo'q.", "Этого сообщения больше нет."},
+      {"The photo cannot be deleted.", "Rasmni o'chirib bo'lmadi.", "Не удалось удалить фото."},
+      {"Video", "Video", "Видео"},
+      {"Calls", "Qo'ng'iroqlar", "Звонки"},
+      {"Game sounds in calls", "Qo'ng'iroqda o'yin tovushlari", "Звуки игры в звонках"},
+      {"Hear what happens around your friend", "Do'stingiz atrofidagi tovushlarni eshiting", "Слышно, что происходит у друга"},
+      {"Speaker or headphones", "Karnay yoki quloqchin", "Динамик или наушники"},
+      {"No speaker found", "Karnay topilmadi", "Динамик не найден"},
+      {"The phone turns in the camera, in photos and in calls.", "Telefon kamera, rasm va qo'ng'iroqda aylanadi.", "Телефон поворачивается в камере, фото и звонках."},
+      {"Video sent to %s", "Video yuborildi: %s", "Видео отправлено: %s"},
+      {"Voice message", "Ovozli xabar", "Голосовое сообщение"},
+      {"Recording...", "Yozilmoqda...", "Запись..."},
+      {"Not during a call.", "Qo'ng'iroq paytida bo'lmaydi.", "Не во время звонка."},
+      {"Too short, or no sound from the microphone.", "Juda qisqa yoki mikrofondan ovoz yo'q.", "Слишком коротко или нет звука с микрофона."},
+      {"The recording did not work.", "Yozib bo'lmadi.", "Запись не получилась."},
+      {"This recording cannot be played.", "Bu yozuvni ijro etib bo'lmaydi.", "Эту запись нельзя воспроизвести."},
+      {"Join a world to use the camera.", "Kamera uchun biror dunyoga kiring.", "Зайдите в мир, чтобы включить камеру."},
       {"New game", "Yangi o'yin", "Новая игра"},
       {"Accept", "Qabul qilish", "Принять"},
       {"Back to the call", "Qo'ng'iroqqa qaytish", "Вернуться к звонку"},
@@ -170,6 +216,9 @@ final class Words {
    };
    /** Sentences of the server that carry a name. */
    static final String[][] SENTENCES = new String[][]{
+      {"%s takes calls and messages from friends only.", "%s faqat do'stlaridan qo'ng'iroq va xabar qabul qiladi.", "%s принимает звонки и сообщения только от друзей."},
+      {"%s is your friend already.", "%s allaqachon do'stingiz.", "%s уже ваш друг."},
+      {"%s has too many friend requests.", "%s da takliflar juda ko'p.", "У %s слишком много заявок."},
       {"%s is not online.", "%s onlayn emas.", "%s не в сети."},
       {"%s is in another call.", "%s boshqa qo'ng'iroqda.", "%s уже разговаривает."},
       {"%s has no phone with them.", "%s da telefon yo'q.", "У %s нет телефона."},
@@ -219,7 +268,7 @@ final class Words {
 
    /** The last line of a chat. Players wrote most of these, so only the phone's own texts are translated. */
    static String last(String line) {
-      if (line.equals("Photo") || line.equals("Missed call") || line.equals("Declined call")) {
+      if (line.equals("Photo") || line.equals("Video") || line.equals("Voice message") || line.equals("Missed call") || line.equals("Declined call")) {
          return of(line);
       } else {
          return line.matches("Call \\d{2,}:\\d{2}") ? of("Call") + line.substring(4) : line;

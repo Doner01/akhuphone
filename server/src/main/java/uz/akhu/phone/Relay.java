@@ -384,7 +384,7 @@ final class Relay implements PluginMessageListener {
                .filter(var1x -> var1x.time() > var2.since)
                .map(
                   var2x -> new Relay.Line(
-                     var2x.time(), var3.name(var2x.from()), var2x.from().equals(var1), String.valueOf(var2x.kind()), var2x.kind() == 'p' ? "" : var2x.text()
+                     var2x.time(), var3.name(var2x.from()), var2x.from().equals(var1), String.valueOf(var2x.kind()), Store.file(var2x.kind()) ? "" : var2x.text()
                   )
                )
                .toList();
@@ -408,7 +408,7 @@ final class Relay implements PluginMessageListener {
                this.plugin.visible(var5),
                var2.unread(var1, var5),
                var7 == null ? 0L : var7.time(),
-               var7 == null ? "" : (var7.kind() == 'p' ? "Photo" : begin(var7.text())),
+               var7 == null ? "" : last(var7),
                var7 != null && var7.from().equals(var1),
                var2.group(var5) != null
             )
@@ -428,6 +428,15 @@ final class Relay implements PluginMessageListener {
          .sorted(Comparator.comparing(var0 -> !var0.online))
          .limit(500L)
          .toList();
+   }
+
+   private static String last(Store.Message line) {
+      return switch (line.kind()) {
+         case 'p' -> "Photo";
+         case 'v' -> "Video";
+         case 'a' -> "Voice message";
+         default -> begin(line.text());
+      };
    }
 
    private static String begin(String var0) {

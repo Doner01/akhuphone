@@ -2,6 +2,6 @@
   "required": true,
   "package": "uz.akhu.phone.mod.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["CameraMixin", "GameRendererMixin", "MinecraftMixin", "GuiMixin", "GuiGraphicsMixin"],
+  "client": ["CameraMixin", "GameRendererMixin", "MinecraftMixin", "GuiMixin", "GuiGraphicsMixin", "PlayerModelMixin", "AvatarRendererMixin", "FirstPersonHandsMixin", "HeldItemMixin"],
   "injectors": { "defaultRequire": 1 }
 }

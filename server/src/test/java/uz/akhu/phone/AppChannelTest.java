@@ -58,6 +58,7 @@ class AppChannelTest {
       set(PhonePlugin.class, this.plugin, "store", this.store);
       set(PhonePlugin.class, this.plugin, "app", this.app);
       set(PhonePlugin.class, this.plugin, "groups", new Groups(this.plugin));
+      set(PhonePlugin.class, this.plugin, "friends", new Friends(this.plugin));
       set(PhonePlugin.class, this.plugin, "calls", new Calls(this.plugin));
       this.join(this.ann, "Ann");
       this.join(this.bob, "Bob");
@@ -72,7 +73,7 @@ class AppChannelTest {
       when(world.getEnvironment()).thenReturn(World.Environment.NETHER);
       when(player.getUniqueId()).thenReturn(id);
       when(player.getName()).thenReturn(name);
-      when(player.getLocation()).thenReturn(new Location(world, 10.5, 64.0, -3.5));
+      when(player.getLocation()).thenAnswer(call -> new Location(player.getWorld() == null ? world : player.getWorld(), 10.5, 64.0, -3.5));
       when(player.getListeningPluginChannels()).thenReturn(Set.of("akhuphone:app"));
       this.got.put(id, new ArrayList<>());
       doAnswer(call -> this.got.get(id).add(JsonParser.parseString(new String(call.<byte[]>getArgument(2), StandardCharsets.UTF_8)).getAsJsonObject()))
@@ -150,5 +151,103 @@ class AppChannelTest {
       this.ask(this.ann, "'do':'typing','chat':'" + this.bob + "'");
       assertNull(this.event(this.bob, "typing"));
       assertTrue(this.ask(this.ann, "'do':'where','to':'" + this.bob + "'").has("error"));
+   }
+
+   private int count(UUID who, String list) {
+      return this.ask(who, "'do':'friends'").getAsJsonArray(list).size();
+   }
+
+   @Test
+   void friendsFromRequestToGoodbye() {
+      assertFalse(this.ask(this.ann, "'do':'friend','what':'ask','who':'" + this.bob + "'").has("error"));
+      assertEquals("ask", this.event(this.bob, "friends").get("what").getAsString());
+      assertTrue(this.ask(this.ann, "'do':'friend','what':'ask','who':'" + this.bob + "'").has("error"));
+      assertEquals(1, this.count(this.bob, "requests"));
+      assertEquals(1, this.count(this.ann, "sent"));
+      assertTrue(this.ask(this.ann, "'do':'friend','what':'yes','who':'" + this.bob + "'").has("error"), "nobody accepts an own request");
+      assertFalse(this.ask(this.bob, "'do':'friend','what':'yes','who':'" + this.ann + "'").has("error"));
+      assertEquals(1, this.count(this.ann, "friends"));
+      assertEquals(1, this.count(this.bob, "friends"));
+      assertEquals(0, this.count(this.bob, "requests"));
+      this.ask(this.ann, "'do':'friend','what':'no','who':'" + this.bob + "'");
+      assertEquals(0, this.count(this.bob, "friends"));
+   }
+
+   @Test
+   void twoRequestsMakeAFriendship() {
+      this.ask(this.ann, "'do':'friend','what':'ask','who':'" + this.bob + "'");
+      this.ask(this.bob, "'do':'friend','what':'ask','who':'" + this.ann + "'");
+      assertEquals(1, this.count(this.ann, "friends"));
+      assertEquals(0, this.count(this.ann, "requests") + this.count(this.ann, "sent"));
+   }
+
+   @Test
+   void onlyFriendsAndHiddenReading() {
+      this.ask(this.bob, "'do':'privacy','onlyFriends':true,'hideSeen':true");
+      assertTrue(this.ask(this.ann, "'do':'send','to':'" + this.bob + "','text':'hi'").has("error"));
+      this.ask(this.ann, "'do':'friend','what':'ask','who':'" + this.bob + "'");
+      this.ask(this.bob, "'do':'friend','what':'yes','who':'" + this.ann + "'");
+      assertFalse(this.ask(this.ann, "'do':'send','to':'" + this.bob + "','text':'hi'").has("error"));
+      this.ask(this.bob, "'do':'seen','chat':'" + this.ann + "'");
+      assertNull(this.event(this.ann, "read"));
+      assertFalse(this.ask(this.ann, "'do':'open','chat':'" + this.bob + "'").has("read"));
+   }
+
+   @Test
+   void blockingEndsTheFriendship() {
+      this.ask(this.ann, "'do':'friend','what':'ask','who':'" + this.bob + "'");
+      this.ask(this.bob, "'do':'friend','what':'yes','who':'" + this.ann + "'");
+      this.ask(this.bob, "'do':'block','who':'" + this.ann + "','on':true");
+      assertEquals(0, this.count(this.ann, "friends"));
+      assertTrue(this.ask(this.ann, "'do':'friend','what':'ask','who':'" + this.bob + "'").has("error"));
+      assertTrue(this.ask(this.ann, "'do':'send','to':'" + this.bob + "','text':'hi'").has("error"));
+      this.ask(this.bob, "'do':'block','who':'" + this.ann + "','on':false");
+      assertFalse(this.ask(this.ann, "'do':'send','to':'" + this.bob + "','text':'hi'").has("error"));
+   }
+
+   @Test
+   void soundsReachOnlyTheOneInTheCall() throws Exception {
+      World far = mock(World.class);
+      when(this.players.get(this.bob).getWorld()).thenReturn(far);
+      World here = mock(World.class);
+      when(this.players.get(this.ann).getWorld()).thenReturn(here);
+      doReturn(true).when(this.plugin).worldSounds();
+      this.ask(this.ann, "'do':'hello','v':4");
+      this.ask(this.bob, "'do':'hello','v':4");
+      String noise = "{\"do\":\"noise\",\"s\":[[\"minecraft:entity.pig.ambient\",5.0,9.0],[\"bad name\",1,1]]}";
+      this.app.onPluginMessageReceived("akhuphone:app", this.players.get(this.ann), noise.getBytes(StandardCharsets.UTF_8));
+      assertNull(this.event(this.bob, "noise"), "no call, no sounds");
+      this.plugin.calls().hearing.put(this.ann, this.bob);
+      this.app.onPluginMessageReceived("akhuphone:app", this.players.get(this.ann), noise.getBytes(StandardCharsets.UTF_8));
+      assertEquals("[[\"minecraft:entity.pig.ambient\",1.0,2.0]]", this.event(this.bob, "noise").get("s").toString());
+      this.got.get(this.bob).clear();
+      when(this.players.get(this.bob).getWorld()).thenReturn(here);
+      this.app.onPluginMessageReceived("akhuphone:app", this.players.get(this.ann), noise.getBytes(StandardCharsets.UTF_8));
+      assertNull(this.event(this.bob, "noise") == null ? null : "", "close players hear it anyway");
+   }
+
+   @Test
+   void othersSeeThePhoneInTheHand() {
+      this.ask(this.ann, "'do':'hold','how':2");
+      assertEquals(2, this.event(this.bob, "hold").get("how").getAsInt());
+      assertEquals(2, this.ask(this.bob, "'do':'hello'").getAsJsonObject("holds").get(this.ann.toString()).getAsInt());
+   }
+
+   private void upload(UUID who, String id, byte[] data, int part, int count) {
+      byte[] all = java.nio.ByteBuffer.allocate(18 + data.length).put(java.util.HexFormat.of().parseHex(id)).put((byte)part).put((byte)count).put(data).array();
+      this.app.onPluginMessageReceived("akhuphone:photo", this.players.get(who), all);
+   }
+
+   @Test
+   void voiceMessagesAndVideosAreSent() {
+      String id = "ab".repeat(16);
+      this.upload(this.ann, id, "AKC1".getBytes(StandardCharsets.US_ASCII), 0, 2);
+      this.upload(this.ann, id, new byte[100], 1, 2);
+      assertFalse(this.ask(this.ann, "'do':'photo','to':'" + this.bob + "','photo':'" + id + "','kind':'a'").has("error"));
+      assertEquals("a", this.event(this.bob, "message").getAsJsonObject("line").get("kind").getAsString());
+      assertFalse(this.ask(this.bob, "'do':'get','photo':'" + id + "'").has("error"));
+      String bad = "cd".repeat(16);
+      this.upload(this.ann, bad, new byte[100], 0, 1);
+      assertTrue(this.ask(this.ann, "'do':'photo','to':'" + this.bob + "','photo':'" + bad + "','kind':'v'").has("error"));
    }
 }

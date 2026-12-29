@@ -3,6 +3,7 @@
 build/
 # Mod test runs
 run/
+logs/
 # Editors
 .idea/
 *.iml
