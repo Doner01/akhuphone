@@ -177,8 +177,10 @@ class PhoneTest {
             }
          }
 
-         this.look();
-         this.look();
+         for (int i = 0; i < 4 && this.phone.where("play") == null; i++) {
+            this.look();
+         }
+
          assertEquals(game, this.phone.where("play") == null && !this.phone.plays() ? "stuck" : game);
       }
 
@@ -197,6 +199,16 @@ class PhoneTest {
       this.phone.open();
       this.look();
       assertNotNull(this.phone.where("play"), "it waits for a click");
+   }
+
+   /** News from several chats at once have no chat, and once stopped the drawing of every banner. */
+   @Test
+   void aBannerForSeveralChatsOpensTheList() {
+      this.phone.message(null, "3 new messages", "Bob, Dina");
+      assertNotNull(this.phone.banner());
+      assertTrue(this.phone.bannerPress(200, 60));
+      this.look();
+      assertNotNull(this.phone.where("chatp1"));
    }
 
    @Test
@@ -406,7 +418,7 @@ class PhoneTest {
             this.look();
          }
 
-         List<String> names = List.of("Bob", "Dina", "Cat", "Steve_2009", "Foxy", "Aziz_uz", "Builders", "AKHU SMP", "English", "O'zbekcha", "Castle", "C", "E", "Error", "fps", "Hi!", "I", "Wow", "found", "Nice", "Where", "Overworld", "On my way", "Are you", "See you", "2048", "Headset");
+         List<String> names = List.of("Bob", "Dina", "Cat", "Steve_2009", "Foxy", "Aziz_uz", "Builders", "AKHU SMP", "English", "O'zbekcha", "Castle", "C", "E", "Error", "fps", "Hi!", "AkhuPhone", "I", "Wow", "found", "Nice", "Where", "Overworld", "On my way", "Are you", "See you", "2048", "Headset");
          List<String> left = Ui.drawn.stream()
             .filter(t -> t.matches(".*[A-Za-z]{2,}.*") && !t.matches(".*[А-Яа-я].*"))
             .filter(t -> names.stream().noneMatch(t::contains))

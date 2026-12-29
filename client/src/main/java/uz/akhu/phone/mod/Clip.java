@@ -10,7 +10,9 @@ import java.util.List;
 
 /** A short recording: pictures, a voice, or both, each piece with its time. */
 final class Clip {
-   static final int BIGGEST = 80 * 28000;
+   /** 220 parts of 28000 bytes. The server has the same limit. */
+   static final int PARTS = 220;
+   static final int BIGGEST = PARTS * 28000;
    private static final byte[] START = "AKC1".getBytes(StandardCharsets.US_ASCII);
 
    record Piece(boolean voice, int time, byte[] data) {

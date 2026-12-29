@@ -90,6 +90,53 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private boolean listening;
    private volatile boolean recording;
    private boolean keyMade;
+   /** A new version that waits for the game to close. */
+   private volatile Path fresh;
+
+   /** The file of this mod, or null when it does not run from one. */
+   private Path jar() {
+      return FabricLoader.getInstance().getModContainer("akhuphone")
+         .filter(mod -> mod.getOrigin().getKind() == net.fabricmc.loader.api.metadata.ModOrigin.Kind.PATH)
+         .map(mod -> mod.getOrigin().getPaths().getFirst())
+         .filter(path -> path.toString().endsWith(".jar") && Files.isRegularFile(path))
+         .orElse(null);
+   }
+
+   private static String version(String mod) {
+      return FabricLoader.getInstance().getModContainer(mod).map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("0");
+   }
+
+   @Override
+   public String version() {
+      return version("akhuphone");
+   }
+
+   /** Looks for a new version in the background, unless the player has switched that off. */
+   private void update() {
+      if (this.jar() == null || !this.app.get("update", "on").equals("on")) {
+         return;
+      }
+
+      Thread.ofPlatform().daemon().name("AkhuPhone update").start(() -> {
+         try {
+            Path found = new Updater(Updater.NEWEST, Updater.FILES, this.folder.resolve("update"), this.version(), needs -> {
+               try {
+                  return net.fabricmc.loader.api.metadata.version.VersionPredicate.parse(needs).test(net.fabricmc.loader.api.Version.parse(version("minecraft")));
+               } catch (net.fabricmc.loader.api.VersionParsingException e) {
+                  return false;
+               }
+            }).get();
+            if (found != null) {
+               this.fresh = found;
+               this.app.input(phone -> phone.updated(found.getFileName().toString().replaceAll("^AkhuPhone-mod-|\\.jar$", "")));
+            }
+         } catch (IOException | RuntimeException e) {
+            LOG.info("No new version of the phone could be looked up: {}", e.toString());
+         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+      });
+   }
 
    public void onInitializeClient() {
       mod = this;
@@ -118,6 +165,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       );
       this.app = new App(this, this.folder, relay, this.film, this.glass);
       this.loadKey();
+      this.update();
       PayloadTypeRegistry.clientboundPlay().register(Bytes.STATE, Bytes.codec(Bytes.STATE));
 
       for (Type<Bytes> type : List.of(Bytes.APP, Bytes.VIDEO, Bytes.PHOTO, Bytes.TOKEN, Bytes.VOICE)) {
@@ -157,6 +205,14 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          this.app.quit();
          this.shots.quit();
          this.voice.quit();
+         Path fresh = this.fresh;
+         if (fresh != null) {
+            try {
+               Updater.later(ProcessHandle.current().pid(), this.jar(), fresh);
+            } catch (IOException e) {
+               LOG.warn("The new version of the phone could not be put in its place", e);
+            }
+         }
       });
       Category keys = Category.register(Identifier.fromNamespaceAndPath("akhuphone", "keys"));
       this.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.akhuphone.phone", 14, keys));

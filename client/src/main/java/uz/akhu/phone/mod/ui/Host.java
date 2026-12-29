@@ -141,6 +141,10 @@ public interface Host {
    /** The picture a video shows now, or its first one. */
    BufferedImage frame(String id);
 
+   default String version() {
+      return "";
+   }
+
    default double zoom() {
       return 1.0;
    }

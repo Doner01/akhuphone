@@ -42,6 +42,62 @@ class ClipTest {
       }
    }
 
+   /** The camera gives 60 pictures a second here; 30 of them are kept, evenly. */
+   @Test
+   void recordsThirtyPicturesASecond() throws Exception {
+      Recorder recorder = new Recorder();
+      BufferedImage world = ClipTest.world();
+      recorder.start(true);
+      long start = System.nanoTime();
+      long slowest = 0L;
+      for (int i = 0; i < 180; i++) {
+         BufferedImage image = world.getSubimage(i * 2, i, 540, 960);
+         long before = System.nanoTime();
+         recorder.picture(image);
+         slowest = Math.max(slowest, System.nanoTime() - before);
+         if (i % 3 == 0) {
+            recorder.voice(new byte[70]);
+         }
+
+         long wait = start + (i + 1) * 16_666_667L - System.nanoTime();
+         if (wait > 0L) {
+            Thread.sleep(wait / 1000000L, (int)(wait % 1000000L));
+         }
+      }
+
+      byte[] data = recorder.stop();
+      Clip clip = Clip.read(data);
+      assertNotNull(clip);
+      java.util.List<Integer> times = clip.pieces.stream().filter(p -> !p.voice()).map(Clip.Piece::time).toList();
+      double fps = times.size() * 1000.0 / clip.length;
+      int gap = 0;
+      for (int i = 1; i < times.size(); i++) {
+         gap = Math.max(gap, times.get(i) - times.get(i - 1));
+      }
+
+      System.out.printf("Recording: %.1f pictures a second, longest gap %d ms, %d KB for 15 s, camera waited %.1f ms%n", fps, gap, data.length / 1024 * 15000L / clip.length, slowest / 1e6);
+      assertTrue(fps > 24.0, "only " + fps + " a second");
+      assertTrue(data.length * 15000L / clip.length < Clip.BIGGEST, "15 seconds have to fit");
+      assertEquals(640, clip.first().getHeight());
+   }
+
+   /** A picture with as much in it as a forest. */
+   private static BufferedImage world() {
+      BufferedImage world = new BufferedImage(1000, 1200, BufferedImage.TYPE_INT_RGB);
+      Random random = new Random(1L);
+      java.awt.Graphics2D g = world.createGraphics();
+      for (int y = 0; y < 1200; y += 12) {
+         for (int x = 0; x < 1000; x += 12) {
+            int v = random.nextInt(60);
+            g.setColor(new java.awt.Color(40 + v, 90 + v + y / 20, 30 + v / 2));
+            g.fillRect(x, y, 12, 12);
+         }
+      }
+
+      g.dispose();
+      return world;
+   }
+
    @Test
    void fifteenSecondsOfVideoFit() {
       Recorder recorder = new Recorder();

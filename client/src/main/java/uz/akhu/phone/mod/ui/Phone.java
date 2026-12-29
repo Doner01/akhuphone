@@ -252,6 +252,12 @@ public final class Phone {
       this.flash = this.now;
    }
 
+   /** A new version of the phone is ready. */
+   public void updated(String version) {
+      this.news = new String[]{"@update", "AkhuPhone " + version, Words.of("Restart Minecraft to get the new version")};
+      this.newsAt = clock.getAsLong();
+   }
+
    /** Somebody wants to be friends, or said yes. */
    public void asked(String id, String name, boolean yes) {
       this.news = new String[]{"@" + id, name, Words.of(yes ? "is your friend now" : "wants to be your friend")};
@@ -297,7 +303,8 @@ public final class Phone {
 
    public void message(String chat, String name, String text) {
       if (!this.host.get("quiet", "off").equals("on") && (!this.view().equals("thread") || !this.page.arg.equals(chat) || this.closedAt >= this.moved)) {
-         this.news = new String[]{chat, name, text};
+         // Several chats at once have no single chat to open.
+         this.news = new String[]{chat == null ? "" : chat, name, text};
          this.newsAt = clock.getAsLong();
       }
    }
@@ -503,7 +510,7 @@ public final class Phone {
       } else {
          String id = ring ? c.id() : this.news[0];
          String name = ring ? c.name() : this.news[1];
-         BufferedImage face = id.equals("@clock") ? null : this.host.head(id.replace("@", ""));
+         BufferedImage face = id.isEmpty() || id.equals("@clock") || id.equals("@update") ? null : this.host.head(id.replace("@", ""));
          this.letters();
          boolean dark = this.dark();
          String key = "" + dark + Ui.block + ring + id + name + (ring ? c.video() : this.news[2]) + System.identityHashCode(face);
@@ -558,18 +565,19 @@ public final class Phone {
             this.leave();
             this.back.clear();
             this.back.push(START);
-            this.page = chat.equals("@clock") ? new Phone.Page("clock", "") : new Phone.Page("profile", chat.substring(1));
+            this.page = chat.equals("@clock") ? new Phone.Page("clock", "") : chat.equals("@update") ? new Phone.Page("settings", "") : new Phone.Page("profile", chat.substring(1));
             this.enter();
             this.closedAt = clock.getAsLong();
             this.aside = true;
             return true;
          }
 
-         if (!this.page.equals(new Phone.Page("thread", chat))) {
+         Phone.Page to = chat.isEmpty() ? new Phone.Page("messages", "") : new Phone.Page("thread", chat);
+         if (!this.page.equals(to)) {
             this.leave();
             this.back.clear();
             this.back.push(START);
-            this.page = new Phone.Page("thread", chat);
+            this.page = to;
             this.enter();
          }
 
@@ -2600,6 +2608,9 @@ public final class Phone {
       y = this.card(g, "Look", y, 84.0);
       this.toggle(g, "Dark mode", "Easier on the eyes at night", "dark", "off", y);
       y += 114.0;
+      y = this.card(g, "Updates", y, 84.0);
+      this.toggle(g, "Update by itself", "New versions come when you restart", "update", "on", y);
+      y += 114.0;
       y = this.card(g, "Privacy", y, 168.0);
       this.toggle(g, "Only friends", "Others cannot write or call", "onlyfriends", "off", y);
       Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 83.0, 464.0, 1.0), Ui.LINE);
@@ -2635,7 +2646,8 @@ public final class Phone {
          Ui.text(g, Words.of("Signed in as %s", this.host.me()), 270.0, y + 44.0, 0, 20.0, Ui.GREY, 1);
       }
 
-      this.lines(g, y - top + 110.0, 134.0, 960.0);
+      Ui.text(g, "AkhuPhone " + this.host.version(), 270.0, y + 72.0, 0, 18.0, Ui.GREY, 1);
+      this.lines(g, y - top + 140.0, 134.0, 960.0);
       this.title(g, "Settings", Ui.PAPER);
       this.foot(g, Ui.PAPER);
    }

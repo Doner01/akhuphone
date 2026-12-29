@@ -44,6 +44,11 @@ import uz.akhu.phone.mod.ui.Phone;
 final class App implements Host {
    private static final int PART = 28000;
    private static final int PARTS = 12;
+   /** What a server before version 6 takes. */
+   private static final int OLD_PARTS = 80;
+   /** Milliseconds between two parts of a video: 700 KB a second. */
+   private static final long EACH = 40L;
+   private final Deque<Upload> uploads = new ArrayDeque<>();
    private static final Gson GSON = new Gson();
    private final App.Game game;
    private final Path folder;
@@ -236,6 +241,7 @@ final class App implements Host {
          this.lines.clear();
          this.older.clear();
          this.coming.clear();
+         this.uploads.clear();
          this.heads.clear();
          this.groups.clear();
          this.reads.clear();
@@ -670,11 +676,11 @@ final class App implements Host {
          }
 
          String id = HexFormat.of().formatHex(data, 0, 16);
-         int part = data[16];
-         int count = data[17];
+         int part = data[16] & 255;
+         int count = data[17] & 255;
          boolean clip = this.waiting.contains(id);
          boolean photo = this.photos.containsKey(id) && this.photos.get(id) == null && count <= PARTS;
-         if (count < 1 || part < 0 || part >= count || !clip && !photo) {
+         if (count < 1 || count > Clip.PARTS || part >= count || !clip && !photo) {
             return;
          }
 
@@ -1011,14 +1017,50 @@ final class App implements Host {
          byte[] data = Files.readAllBytes(clip ? this.clipFile(photo) : this.photoFile(photo));
             int count = (data.length + 28000 - 1) / 28000;
 
-            for (int i = 0; i < count; i++) {
-               byte[] part = Arrays.copyOfRange(data, i * 28000, Math.min(data.length, (i + 1) * 28000));
-               this.game.sendPhoto(ByteBuffer.allocate(18 + part.length).put(HexFormat.of().parseHex(photo)).put((byte)i).put((byte)count).put(part).array());
+            if (count > OLD_PARTS && this.server < 6) {
+               this.phone.note("This needs a newer server.");
+               return;
             }
 
-            this.order("photo", "to", chat, "photo", photo, "kind", clip ? (this.clip(photo) != null && this.clip(photo).video() ? "v" : "a") : "p");
+            String kind = clip ? (this.clip(photo) != null && this.clip(photo).video() ? "v" : "a") : "p";
+            this.uploads.add(new Upload(chat, photo, kind, data));
+            if (this.uploads.size() == 1) {
+               this.upload(this.uploads.peek(), 0);
+            }
+
+            if (count > PARTS) {
+               this.phone.note("Sending the video...");
+            }
          } catch (IOException var7) {
             this.phone.note("This photo is gone.");
+         }
+      }
+   }
+
+   /** Something on its way to the server. */
+   private record Upload(String chat, String photo, String kind, byte[] data) {
+   }
+
+   /** The first parts go at once, the others one by one, so that chats and calls get through between them. */
+   private void upload(Upload what, int from) {
+      if (this.uploads.peek() != what) {
+         return;
+      }
+
+      int count = (what.data.length + PART - 1) / PART;
+      int to = Math.min(count, from == 0 ? PARTS : from + 1);
+      for (int i = from; i < to; i++) {
+         byte[] part = Arrays.copyOfRange(what.data, i * PART, Math.min(what.data.length, (i + 1) * PART));
+         this.game.sendPhoto(ByteBuffer.allocate(18 + part.length).put(HexFormat.of().parseHex(what.photo)).put((byte)i).put((byte)count).put(part).array());
+      }
+
+      if (to < count) {
+         this.thread.schedule(() -> this.safe(() -> this.upload(what, to)), EACH, TimeUnit.MILLISECONDS);
+      } else {
+         this.uploads.poll();
+         this.order("photo", "to", what.chat, "photo", what.photo, "kind", what.kind);
+         if (!this.uploads.isEmpty()) {
+            this.upload(this.uploads.peek(), 0);
          }
       }
    }
@@ -1503,6 +1545,11 @@ final class App implements Host {
    }
 
    @Override
+   public String version() {
+      return this.game.version();
+   }
+
+   @Override
    public void sound(String name) {
       if (this.get("sound", "on").equals("on")) {
          this.game.sound(name);
@@ -1547,6 +1594,10 @@ final class App implements Host {
 
       /** The folder for the screenshots of the game. */
       Path pictures();
+
+      default String version() {
+         return "";
+      }
 
       /** Opens the microphone for a recording, or closes it. */
       void record(boolean on);

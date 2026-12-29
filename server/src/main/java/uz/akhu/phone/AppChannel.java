@@ -34,7 +34,7 @@ final class AppChannel implements PluginMessageListener {
    private static final int PICTURE = 28000;
    private static final int PARTS = 12;
    /** Videos and voice messages may be bigger than photos. */
-   private static final int CLIP = 80;
+   private static final int CLIP = 220;
    private static final byte[] CLIP_START = "AKC1".getBytes(StandardCharsets.US_ASCII);
    private static final int HEAD = 18;
    private static final int LINES = 60;
@@ -344,7 +344,7 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("name", var1.getName());
             var6.addProperty("quiet", var5.person(var4).quiet);
             var6.addProperty("seen", true);
-            var6.addProperty("version", 5);
+            var6.addProperty("version", 6);
             var2.version = var3.has("v") ? var3.get("v").getAsInt() : 1;
             JsonObject holds = new JsonObject();
             this.users.forEach((id, user) -> {
@@ -632,9 +632,9 @@ final class AppChannel implements PluginMessageListener {
    private void upload(Player var1, AppChannel.User var2, byte[] var3) {
       if (var3.length > 18 && var3.length <= 28018) {
          String var4 = HexFormat.of().formatHex(var3, 0, 16);
-         byte var5 = var3[16];
-         byte var6 = var3[17];
-         if (var6 >= 1 && var6 <= CLIP && var5 >= 0 && var5 < var6) {
+         int var5 = var3[16] & 255;
+         int var6 = var3[17] & 255;
+         if (var6 >= 1 && var6 <= CLIP && var5 < var6) {
             if (var5 == 0) {
                if (!var2.photos.take()) {
                   this.note(var1, "Slow down a little.");
@@ -696,7 +696,7 @@ final class AppChannel implements PluginMessageListener {
    /** A few parts in every tick, so that a video does not hold up the game of the one who gets it. */
    private void download(Player to, String id, byte[] data, int from) {
       int count = (data.length + 28000 - 1) / 28000;
-      for (int part = from; part < Math.min(count, from + 4) && to.isOnline(); part++) {
+      for (int part = from; part < Math.min(count, from + 2) && to.isOnline(); part++) {
          byte[] piece = Arrays.copyOfRange(data, part * 28000, Math.min(data.length, (part + 1) * 28000));
          to.sendPluginMessage(
             this.plugin,
@@ -705,8 +705,8 @@ final class AppChannel implements PluginMessageListener {
          );
       }
 
-      if (from + 4 < count && to.isOnline()) {
-         Bukkit.getScheduler().runTaskLater(this.plugin, () -> this.download(to, id, data, from + 4), 1L);
+      if (from + 2 < count && to.isOnline()) {
+         Bukkit.getScheduler().runTaskLater(this.plugin, () -> this.download(to, id, data, from + 2), 1L);
       }
    }
 
