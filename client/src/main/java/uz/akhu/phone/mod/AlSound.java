@@ -23,6 +23,11 @@ final class AlSound {
       return names == null ? List.of() : names;
    }
 
+   static List<String> speakers() {
+      List<String> names = ALUtil.getStringList(0L, 4115);
+      return names == null ? List.of() : names;
+   }
+
    static Voice.Mic mic(String name) throws IOException {
       List<String> names = mics();
       if (names.isEmpty()) {

@@ -56,6 +56,12 @@ final class Voice {
       }
    }
 
+   /** The next sound opens the speaker that was chosen now. */
+   void newSpeaker() {
+      this.speaker = null;
+      this.speakerBroken = false;
+   }
+
    /** A new call may try the speaker again. */
    void retry() {
       this.speakerBroken = false;
@@ -102,7 +108,7 @@ final class Voice {
          try (Voice.Mic device = this.mics.open()) {
             Codec.Out codec = new Codec.Out();
             Codec.Gate gate = new Codec.Gate();
-            short[] frame = new short[1920];
+            short[] frame = new short[Codec.FRAME];
             long last = System.currentTimeMillis();
 
             while (this.mic == me) {
@@ -121,7 +127,7 @@ final class Voice {
                      throw new IOException("The microphone gives no sound.");
                   }
 
-                  Thread.sleep(5L);
+                  Thread.sleep(2L);
                }
             }
          } catch (IOException var26) {
@@ -170,7 +176,7 @@ final class Voice {
                      this.jitter.dry();
                   }
 
-                  Thread.sleep(5L);
+                  Thread.sleep(2L);
                }
             }
          } catch (IOException var11) {

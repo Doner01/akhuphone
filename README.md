@@ -1,14 +1,20 @@
 # AkhuPhone
 
-A phone for Minecraft 26.3: chats, photos, voice calls and video calls between players of AKHU SMP.
+A phone for Minecraft 26.3: chats, groups, photos, voice and video calls, notes, a clock, a calculator and games, for the players of AKHU SMP. In English, Uzbek and Russian.
 
-![Lock screen, home screen, a chat and an incoming call](docs/phone.png)
+![The phone in the game: home screen, wide camera, selfie and settings](docs/game.png)
+
+![Home screen, messages, a chat, a group and recent calls](docs/phone.png)
+
+![Dark mode](docs/dark.png)
+
+![Calculator, clock and the games](docs/apps.png)
 
 ## The two parts
 
 | Folder | What it is | Where it goes |
 | --- | --- | --- |
-| `client/` | Fabric mod, the phone itself | `mods` folder of every player, together with Fabric API |
+| `client/` | Fabric mod, the phone itself | `mods` folder of every player. Needs Fabric Loader 0.20.1 or newer, nothing else |
 | `server/` | Paper plugin, keeps chats and connects calls | `plugins` folder of the server |
 
 Both need Java 25. Update both together.
@@ -17,7 +23,37 @@ AuthMe is optional: with it, the phone waits until the player has logged in. Meg
 
 ## Using it
 
-Press **K** to open the phone. K also answers a call that is ringing.
+Press **K** to open the phone. K also answers a call that is ringing. The key can be changed in Options > Controls > Key Binds. When another mod uses the same key, the phone says so in the chat.
+
+| Key | With the phone open |
+| --- | --- |
+| Tab | Walk and look around, the phone moves aside. Tab again to use it |
+| Right mouse button | The same while it is held |
+| R | Turn the phone on its side: in the camera, in photos and videos, in calls |
+| Arrow keys | Games |
+
+During a call you can close the phone and it stays small on the left. Press **J** to move it to the right, away from the chat, and J again to move it back. The same switch is in Settings > Calls. This key can be changed too.
+
+The camera has the game view, a selfie view and a webcam, zoom from 0.5 to 4, six filters, a timer, a grid, and video up to 15 seconds. Filters are used in video calls too. Photos can be saved to the screenshots folder.
+
+In People, click a name to write. Click the name at the top of a chat for the profile: friend request, call, block.
+
+In a chat:
+
+- With an empty text field the send button is a microphone: record a voice message of up to 60 seconds.
+- The pin sends your world and coordinates. It asks for a second click.
+- Point at your own message to delete it for everybody.
+- In Messages, point at a chat and click the star to keep it at the top.
+- The people button in Messages makes a group of up to 20 players. Click the name of a group to add players or to leave. New members see only what is written after they join.
+
+Games use the arrow keys or drags with the mouse. Closing the phone pauses them.
+
+In Settings:
+
+- Dark mode and the language.
+- Only friends: others cannot write to you or call you. Hide "Seen": nobody sees when you read.
+- Game sounds in calls: both hear the mobs, doors and steps around the other one. Mute stops them too.
+- Microphone, and speaker or headphones.
 
 | Command | What it does |
 | --- | --- |
@@ -28,14 +64,14 @@ Press **K** to open the phone. K also answers a call that is ringing.
 | `/phone block Bob`, `/phone unblock Bob` | Stop or allow Bob's private messages and calls |
 | `/phone blocked` | Show who you blocked |
 
-A block does not hide messages in the group chat.
+A block does not hide messages in groups.
 
 ## Settings
 
 Server, `plugins/AkhuPhone/config.yml`:
 
 - `timezone`: the clock used by the plugin, for example `Asia/Tashkent`
-- `world-sounds`: in a call, hear what happens around your friend
+- `world-sounds`: in a call, hear what happens around your friend. `false` turns it off for everybody
 
 Player, `config/akhuphone/settings.properties`:
 
@@ -54,5 +90,11 @@ Install Java 25, then:
 ```
 
 On Windows use `gradlew.bat build`. This also runs the tests. The finished files are in `client/build/libs` and `server/build/libs`. The version number is in `gradle.properties`.
+
+Texts and translations are in `ui/Words.java`. A text without a translation stays English.
+
+`./gradlew :client:playFinished` starts Minecraft with only the finished mod, to try it without a launcher.
+
+The mod carries the few parts of Fabric API it needs (Apache License 2.0). It also works next to the full Fabric API.
 
 `tools/emoji.py` makes the emoji picture again. It is only needed when emoji are added.

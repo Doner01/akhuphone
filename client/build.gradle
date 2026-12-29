@@ -8,16 +8,25 @@ base {
 
 repositories {
     mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
 }
 
 dependencies {
     minecraft 'com.mojang:minecraft:26.3'
     implementation 'net.fabricmc:fabric-loader:0.20.1'
-    implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
+    // Only the parts of Fabric API that the phone needs. They go into the mod itself, so players need nothing but Fabric Loader.
+    ['fabric-api-base', 'fabric-key-mapping-api-v1', 'fabric-lifecycle-events-v1', 'fabric-networking-api-v1', 'fabric-resource-loader-v1', 'fabric-screen-api-v1'].each {
+        def part = fabricApi.module(it, '0.170.0+26.3')
+        implementation part
+        include part
+    }
     implementation files('libs/concentus-1.0.2.jar')
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation project(':server')
+    testImplementation 'io.papermc.paper:paper-api:26.3.build.+'
+    testImplementation 'org.mockito:mockito-core:5.20.0'
 }
 
 java {
@@ -42,4 +51,11 @@ tasks.withType(JavaCompile).configureEach {
 
 test {
     useJUnitPlatform()
+    // Two complete phone renderers plus Paper/Mockito share this JVM in integration tests.
+    maxHeapSize = '1g'
+}
+
+// Starts the real game with nothing but the finished mod: ./gradlew :client:playFinished
+tasks.register('playFinished', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    jvmArgs.addAll('-Xmx2G')
 }

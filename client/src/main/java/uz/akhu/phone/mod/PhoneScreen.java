@@ -16,6 +16,14 @@ import org.lwjgl.system.MemoryStack;
 import uz.akhu.phone.mod.ui.Phone;
 
 final class PhoneScreen extends Screen {
+   private static final int SCAN_R = 21;
+   private static final int SCAN_A = 4;
+   private static final int SCAN_D = 7;
+   private static final int SCAN_S = 22;
+   private static final int SCAN_W = 26;
+   private static final int SCAN_SPACE = 44;
+   private static final int SCAN_DOWN = 81;
+   private static final int SCAN_UP = 82;
    private static final int SCAN_V = 25;
    private static final int SCAN_ENTER = 40;
    private static final int SCAN_ESCAPE = 41;
@@ -48,7 +56,7 @@ final class PhoneScreen extends Screen {
       this.parent = var4;
    }
 
-   private boolean walking() {
+   boolean walking() {
       return (this.walkLocked || this.rightHeld) && this.game.player != null;
    }
 
@@ -207,7 +215,7 @@ final class PhoneScreen extends Screen {
       if (!this.walking()) {
          int[] var5 = this.glass.point(var1, var3);
          boolean var6 = var5[0] >= 0 && var5[1] >= 0 && var5[0] < 540 && var5[1] < 960;
-         this.app.input(var2 -> var2.hover(var6 ? var5[0] : -1, var6 ? var5[1] : -1));
+         this.app.hover(var6 ? var5[0] : -1, var6 ? var5[1] : -1);
       }
    }
 
@@ -293,6 +301,19 @@ final class PhoneScreen extends Screen {
       }
    }
 
+   /** The keys of a game: arrows, W A S D, Space and Enter. */
+   private static Phone.Key play(KeyEvent key) {
+      return switch (key.key()) {
+         case SCAN_RIGHT, SCAN_D -> Phone.Key.RIGHT;
+         case SCAN_LEFT, SCAN_A -> Phone.Key.LEFT;
+         case SCAN_DOWN, SCAN_S -> Phone.Key.DOWN;
+         case SCAN_UP, SCAN_W -> Phone.Key.UP;
+         case SCAN_SPACE -> Phone.Key.SPACE;
+         case SCAN_ENTER -> Phone.Key.ENTER;
+         default -> null;
+      };
+   }
+
    public boolean keyPressed(KeyEvent var1) {
       if (var1.key() == 43) {
          if (!this.tabDown) {
@@ -301,6 +322,10 @@ final class PhoneScreen extends Screen {
             this.sync();
          }
 
+         return true;
+      } else if (!this.walking() && this.app.plays() && play(var1) != null) {
+         Phone.Key steer = play(var1);
+         this.app.input(phone -> phone.key(steer));
          return true;
       } else if (this.movement(var1, true)) {
          return true;
@@ -311,6 +336,9 @@ final class PhoneScreen extends Screen {
             String var3 = this.game.keyboardHandler.getClipboard();
             this.app.input(var1x -> var1x.type(var3));
             return true;
+         } else if (var1.key() == SCAN_R && !this.typing()) {
+            this.app.input(Phone::rotate);
+            return true;
          } else {
             Phone.Key var2 = switch (var1.key()) {
                case 40, 88 -> Phone.Key.ENTER;
@@ -320,6 +348,9 @@ final class PhoneScreen extends Screen {
                case 77 -> Phone.Key.END;
                case 79 -> Phone.Key.RIGHT;
                case 80 -> Phone.Key.LEFT;
+               case 81 -> Phone.Key.DOWN;
+               case 82 -> Phone.Key.UP;
+               case SCAN_SPACE -> Phone.Key.SPACE;
                default -> null;
             };
             if (var2 != null) {
@@ -339,6 +370,11 @@ final class PhoneScreen extends Screen {
          this.tabDown = false;
          return true;
       } else {
+         Phone.Key steer = play(var1);
+         if (steer != null) {
+            this.app.input(phone -> phone.lift(steer));
+         }
+
          return this.movement(var1, false);
       }
    }

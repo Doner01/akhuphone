@@ -38,7 +38,7 @@ final class WorldSounds implements Listener {
    /** Who should hear this player from far away, or null. A muted player sends nothing. */
    private Player listener(Player from) {
       UUID to = this.plugin.calls().hearing.get(from.getUniqueId());
-      if (to == null || !this.plugin.getConfig().getBoolean("world-sounds", true)) {
+      if (to == null || !this.plugin.worldSounds() || this.plugin.app().carrySounds(from.getUniqueId(), to)) {
          return null;
       }
 
@@ -47,8 +47,12 @@ final class WorldSounds implements Listener {
          return null;
       }
 
-      boolean close = other.getWorld().equals(from.getWorld()) && other.getLocation().distanceSquared(from.getLocation()) < NEAR * NEAR;
-      return close ? null : other;
+      return near(from, other) ? null : other;
+   }
+
+   /** Whether these two hear the same things anyway. */
+   static boolean near(Player one, Player two) {
+      return one.getWorld().equals(two.getWorld()) && one.getLocation().distanceSquared(two.getLocation()) < NEAR * NEAR;
    }
 
    private static void play(Player to, Sound sound, float loud) {

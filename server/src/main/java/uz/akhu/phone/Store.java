@@ -41,10 +41,12 @@ final class Store {
    private final Path chatFolder;
    private final Path peopleFolder;
    private final Path photoFolder;
+   private final Path groupFolder;
    private final Logger log;
    private final Map<String, List<Store.Message>> chats = new HashMap<>();
    private final Map<UUID, Store.Person> people = new HashMap<>();
    private final Map<UUID, Set<UUID>> partners = new HashMap<>();
+   private final Map<UUID, Group> groups = new HashMap<>();
    private static final int CACHED = 300;
    private static final int[] GONE = new int[0];
    private final Map<String, int[]> photos = new LinkedHashMap<String, int[]>(16, 0.75F, true) {
@@ -67,6 +69,11 @@ final class Store {
       this.chatFolder = Files.createDirectories(var1.resolve("chats"));
       this.peopleFolder = Files.createDirectories(var1.resolve("people"));
       this.photoFolder = Files.createDirectories(var1.resolve("photos"));
+      this.groupFolder = Files.createDirectories(var1.resolve("groups"));
+
+      for (Path file : files(this.groupFolder)) {
+         this.readGroup(file);
+      }
 
       for (Path var4 : files(this.chatFolder)) {
          this.readChat(var4);
@@ -94,6 +101,11 @@ final class Store {
       }
    }
 
+   /** Whether messages of this kind have a file: photos, videos and voice messages. */
+   static boolean file(char kind) {
+      return kind == 'p' || kind == 'v' || kind == 'a';
+   }
+
    private Set<String> used() {
       HashSet<String> var1 = new HashSet<>();
 
@@ -102,7 +114,7 @@ final class Store {
          var1.add(var3.picture);
       }
 
-      this.chats.values().forEach(var1x -> var1x.stream().filter(var0x -> var0x.kind == 'p').forEach(var1xx -> var1.add(var1xx.text)));
+      this.chats.values().forEach(var1x -> var1x.stream().filter(var0x -> file(var0x.kind)).forEach(var1xx -> var1.add(var1xx.text)));
       return var1;
    }
 
@@ -154,6 +166,10 @@ final class Store {
          var3.map = var2.getInt("map", -1);
          var3.photos.addAll(var2.getStringList("photos"));
          var2.getStringList("blocked").forEach(id -> var3.blocked.add(UUID.fromString(id)));
+         var2.getStringList("friends").forEach(id -> var3.friends.add(UUID.fromString(id)));
+         var2.getStringList("asked").forEach(id -> var3.asked.add(UUID.fromString(id)));
+         var3.onlyFriends = var2.getBoolean("only-friends");
+         var3.hideSeen = var2.getBoolean("hide-seen");
          ConfigurationSection var4 = var2.getConfigurationSection("read");
          if (var4 != null) {
             var4.getKeys(false).forEach(var2x -> var3.read.put(var2x, var4.getLong(var2x)));
@@ -165,6 +181,76 @@ final class Store {
          Files.move(var1, var1.resolveSibling(var1.getFileName() + ".bad"), StandardCopyOption.REPLACE_EXISTING);
          this.log.severe("Damaged settings, kept as " + var1.getFileName() + ".bad: " + var5.getMessage());
       }
+   }
+
+   private void readGroup(Path file) throws IOException {
+      try {
+         YamlConfiguration in = new YamlConfiguration();
+         in.load(file.toFile());
+         UUID id = UUID.fromString(file.getFileName().toString().replace(".yml", ""));
+         Group group = new Group(id, Objects.requireNonNull(in.getString("name")), UUID.fromString(Objects.requireNonNull(in.getString("owner"))));
+         ConfigurationSection members = Objects.requireNonNull(in.getConfigurationSection("members"));
+         members.getKeys(false).forEach(member -> group.members.put(UUID.fromString(member), members.getLong(member)));
+         this.groups.put(id, group);
+      } catch (InvalidConfigurationException | RuntimeException e) {
+         Files.move(file, file.resolveSibling(file.getFileName() + ".bad"), StandardCopyOption.REPLACE_EXISTING);
+         this.log.severe("Damaged group, kept as " + file.getFileName() + ".bad: " + e.getMessage());
+      }
+   }
+
+   Group group(UUID id) {
+      return this.groups.get(id);
+   }
+
+   List<Group> groupsOf(UUID member) {
+      return this.groups.values().stream().filter(group -> group.members.containsKey(member)).toList();
+   }
+
+   void put(Group group) {
+      this.groups.put(group.id, group);
+      YamlConfiguration out = new YamlConfiguration();
+      out.set("name", group.name);
+      out.set("owner", group.owner.toString());
+      group.members.forEach((member, joined) -> out.set("members." + member, joined));
+      String text = out.saveToString();
+      this.later(() -> replace(this.groupFolder.resolve(group.id + ".yml"), text));
+   }
+
+   void drop(Group group) {
+      String chat = this.key(group.id, group.id);
+      this.groups.remove(group.id);
+      this.chats.remove(chat);
+      this.old.remove(chat);
+      this.later(() -> {
+         Files.deleteIfExists(this.groupFolder.resolve(group.id + ".yml"));
+         Files.deleteIfExists(this.chatFolder.resolve(chat));
+      });
+   }
+
+   /** Whether this player may open this chat: the server's group, an own group, or somebody known. */
+   boolean reaches(UUID me, UUID chat) {
+      Group group = this.groups.get(chat);
+      return chat.equals(ALL) || (group == null ? this.knows(chat) : group.members.containsKey(me));
+   }
+
+   /** Until when somebody has read the chat with this player. */
+   long readBy(UUID who, UUID me) {
+      Store.Person person = this.people.get(who);
+      return person == null ? 0L : person.read.getOrDefault(this.key(who, me), 0L);
+   }
+
+   /** The last calls of this player, newest first. */
+   List<Store.Recent> calls(UUID me) {
+      List<Store.Recent> all = new ArrayList<>();
+      for (UUID other : this.partners.getOrDefault(me, Set.of())) {
+         this.chat(me, other).stream().filter(line -> line.kind == 'c').forEach(line -> all.add(new Store.Recent(other, line)));
+      }
+
+      all.sort(Comparator.<Store.Recent>comparingLong(recent -> recent.line.time).reversed());
+      return all.size() > 50 ? all.subList(0, 50) : all;
+   }
+
+   record Recent(UUID other, Store.Message line) {
    }
 
    private static String line(Store.Message var0) {
@@ -202,7 +288,13 @@ final class Store {
    }
 
    String name(UUID var1) {
-      return var1.equals(ALL) ? "AKHU SMP" : this.person(var1).name;
+      Group group = this.groups.get(var1);
+      return group != null ? group.name : (var1.equals(ALL) ? "AKHU SMP" : this.person(var1).name);
+   }
+
+   /** Everybody who waits for an answer from somebody this player asked. */
+   List<UUID> askedBy(UUID me) {
+      return this.people.entrySet().stream().filter(entry -> entry.getValue().asked.contains(me)).map(Entry::getKey).toList();
    }
 
    List<UUID> everybody() {
@@ -225,12 +317,20 @@ final class Store {
       var3.set("map", var2.map);
       var3.set("photos", new ArrayList<>(var2.photos));
       var3.set("blocked", var2.blocked.stream().map(UUID::toString).toList());
+      var3.set("friends", var2.friends.stream().map(UUID::toString).toList());
+      var3.set("asked", var2.asked.stream().map(UUID::toString).toList());
+      var3.set("only-friends", var2.onlyFriends);
+      var3.set("hide-seen", var2.hideSeen);
       var2.read.forEach((var1x, var2x) -> var3.set("read." + var1x, var2x));
       String var4 = var3.saveToString();
       this.later(() -> replace(this.peopleFolder.resolve(var1 + ".yml"), var4));
    }
 
-   private static String key(UUID var0, UUID var1) {
+   private String key(UUID var0, UUID var1) {
+      if (this.groups.containsKey(var0) || this.groups.containsKey(var1)) {
+         return "group_" + (this.groups.containsKey(var0) ? var0 : var1);
+      }
+
       if (!var0.equals(ALL) && !var1.equals(ALL)) {
          return var0.compareTo(var1) < 0 ? var0 + "_" + var1 : var1 + "_" + var0;
       } else {
@@ -239,7 +339,14 @@ final class Store {
    }
 
    List<Store.Message> chat(UUID var1, UUID var2) {
-      return this.chats.getOrDefault(key(var1, var2), List.of());
+      List<Store.Message> all = this.chats.getOrDefault(this.key(var1, var2), List.of());
+      Group group = this.groups.get(var2);
+      if (group == null) {
+         return all;
+      } else {
+         long joined = group.members.getOrDefault(var1, Long.MAX_VALUE);
+         return all.stream().filter(line -> line.time >= joined).toList();
+      }
    }
 
    Store.Message add(UUID var1, UUID var2, char var3, String var4) {
@@ -285,9 +392,30 @@ final class Store {
       return person != null && !person.name.equals("?");
    }
 
+   /** Takes back an own message. Returns whether there was one to take back. */
+   boolean delete(UUID me, UUID chat, long time) {
+      String key = this.key(me, chat);
+      List<Store.Message> all = this.chats.getOrDefault(key, List.of());
+      Store.Message line = all.stream().filter(m -> m.time == time && m.from.equals(me) && (file(m.kind) || m.kind == 't' || m.kind == 'l')).findFirst().orElse(null);
+      if (line == null) {
+         return false;
+      } else {
+         all.remove(line);
+         this.old.remove(key);
+         String text = String.join("", all.stream().map(Store::line).toList());
+         this.later(() -> replace(this.chatFolder.resolve(key), text));
+         if (file(line.kind)) {
+            this.forget(line.text);
+         }
+
+         return true;
+      }
+   }
+
    List<UUID> partners(UUID var1) {
       List<UUID> var2 = new ArrayList<>(List.of(ALL));
       var2.addAll(this.partners.getOrDefault(var1, Set.of()));
+      this.groupsOf(var1).forEach(group -> var2.add(group.id));
       var2.sort(Comparator.<UUID>comparingLong(var2x -> this.chat(var1, var2x).isEmpty() ? 0L : this.chat(var1, var2x).getLast().time).reversed());
       return var2;
    }
@@ -301,10 +429,14 @@ final class Store {
       return this.partners(var1).stream().mapToInt(var2 -> this.unread(var1, var2)).sum();
    }
 
-   void seen(UUID var1, UUID var2) {
+   /** Marks the chat as read. Returns whether something was unread. */
+   boolean seen(UUID var1, UUID var2) {
       if (this.unread(var1, var2) > 0) {
          this.person(var1).read.put(key(var1, var2), this.chat(var1, var2).getLast().time);
          this.save(var1);
+         return true;
+      } else {
+         return false;
       }
    }
 
@@ -425,6 +557,11 @@ final class Store {
       int map = -1;
       final List<String> photos = new ArrayList<>();
       final Set<UUID> blocked = new HashSet<>();
+      final Set<UUID> friends = new java.util.LinkedHashSet<>();
+      /** Players who asked this one to be friends and wait for an answer. */
+      final Set<UUID> asked = new java.util.LinkedHashSet<>();
+      boolean onlyFriends;
+      boolean hideSeen;
       final Map<String, Long> read = new HashMap<>();
    }
 }

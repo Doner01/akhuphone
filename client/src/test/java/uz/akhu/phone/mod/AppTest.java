@@ -120,6 +120,65 @@ class AppTest {
       assertEquals(200, this.game.last("send").get("text").getAsString().length());
    }
 
+   private void talk() throws Exception {
+      this.event("{\"event\":\"call\",\"state\":\"on\",\"id\":\"" + BOB + "\",\"name\":\"Bob\",\"video\":false,\"camera\":false,\"muted\":false,\"seconds\":0}");
+      until("sounds may travel", this.app::carries);
+   }
+
+   @Test
+   void gameSoundsTravelDuringACallAndStopWithMute() throws Exception {
+      until("connected", () -> this.game.count("people") == 1);
+      assertFalse(this.app.carries());
+      this.talk();
+      this.app.noise(new App.Noise("minecraft:entity.zombie.ambient", 0.4F, 1.0F));
+      this.app.noise(new App.Noise("minecraft:entity.zombie.ambient", 0.9F, 1.0F));
+      this.app.noise(new App.Noise("minecraft:block.chest.open", 0.5F, 1.0F));
+      until("sent", () -> this.game.count("noise") == 1);
+      assertEquals(2, this.game.last("noise").getAsJsonArray("s").size());
+      assertEquals(0.9F, this.game.last("noise").getAsJsonArray("s").get(0).getAsJsonArray().get(1).getAsFloat());
+      this.event("{\"event\":\"noise\",\"s\":[[\"minecraft:entity.creeper.primed\",0.7,1.0]]}");
+      until("heard", () -> this.game.noises.size() == 1);
+      this.app.run(() -> this.app.mute(true));
+      until("mute stops the sounds", () -> !this.app.carries());
+   }
+
+   @Test
+   void voiceMessageGoesOutAndComesBackToBeHeard() throws Exception {
+      until("connected", () -> this.game.count("people") == 1);
+      this.app.run(() -> this.app.record(false));
+      until("the microphone opens", () -> this.game.microphone);
+      for (int i = 0; i < 40; i++) {
+         this.app.recordVoice(new byte[]{1, 2, 3});
+         Thread.sleep(20L);
+      }
+
+      this.app.run(() -> this.app.recordEnd(id -> this.app.sendPhoto(BOB, id)));
+      until("sent", () -> this.game.count("photo") == 1);
+      assertFalse(this.game.microphone);
+      assertEquals("a", this.game.last("photo").get("kind").getAsString());
+      assertEquals(1, this.game.parts.size());
+
+      // Somebody else sent the same thing under another name.
+      byte[] part = this.game.parts.getFirst().clone();
+      java.util.Arrays.fill(part, 0, 16, (byte)0x11);
+      String id = "11".repeat(16);
+      this.app.run(() -> this.app.play(id));
+      until("asked for", () -> this.game.count("get") == 1);
+      this.app.photoPart(part);
+      until("heard to the end", () -> this.game.heard == 40);
+      assertTrue(this.app.clipLength(id) >= 700);
+   }
+
+   @Test
+   void aCallEndsTheRecording() throws Exception {
+      until("connected", () -> this.game.count("people") == 1);
+      this.app.run(() -> this.app.record(false));
+      until("the microphone opens", () -> this.game.microphone);
+      this.event("{\"event\":\"call\",\"state\":\"ringing\",\"id\":\"" + BOB + "\",\"name\":\"Bob\",\"video\":false,\"camera\":false,\"muted\":false}");
+      until("the microphone closes", () -> !this.game.microphone);
+      assertEquals("", this.app.recording());
+   }
+
    @Test
    void facesAreLoadedAgainOnTheServer() throws Exception {
       until("connected", () -> this.game.count("people") == 1);
@@ -200,6 +259,10 @@ class AppTest {
       private volatile boolean home = true;
       private volatile boolean refuse;
       private volatile int heads;
+      private volatile boolean microphone;
+      private volatile int heard;
+      private final List<byte[]> parts = new CopyOnWriteArrayList<>();
+      private final List<App.Noise> noises = new CopyOnWriteArrayList<>();
 
       int count(String what) {
          return (int)this.asked.stream().filter(o -> o.get("do").getAsString().equals(what)).count();
@@ -220,6 +283,7 @@ class AppTest {
                answer.addProperty("name", "Ann");
                answer.addProperty("quiet", false);
                answer.addProperty("seen", true);
+               answer.addProperty("version", 5);
             }
             case "open" -> answer.add("lines", JsonParser.parseString("[{\"time\":1,\"from\":\"Bob\",\"mine\":false,\"kind\":\"t\",\"text\":\"hello\"}]"));
             case "send" -> {
@@ -255,7 +319,19 @@ class AppTest {
       }
 
       @Override
-      public void sendPhoto(byte[] part) {}
+      public void sendPhoto(byte[] part) {
+         this.parts.add(part);
+      }
+
+      @Override
+      public void record(boolean on) {
+         this.microphone = on;
+      }
+
+      @Override
+      public void hear(byte[] packet) {
+         this.heard++;
+      }
 
       @Override
       public void cam(Host.Cam to) {}
@@ -267,7 +343,17 @@ class AppTest {
       public void mute(boolean on) {}
 
       @Override
-      public void voice(boolean on, float loud, String microphone) {}
+      public void voice(boolean on, float loud, String microphone, String speaker) {}
+
+      @Override
+      public void noise(App.Noise noise) {
+         this.noises.add(noise);
+      }
+
+      @Override
+      public List<String> speakers() {
+         return List.of();
+      }
 
       @Override
       public boolean hasWebcam() {
@@ -279,5 +365,10 @@ class AppTest {
 
       @Override
       public void open() {}
+
+      @Override
+      public Path pictures() {
+         return Path.of("screenshots");
+      }
    }
 }

@@ -54,7 +54,7 @@ final class VoiceChannel implements PluginMessageListener {
 
    public void onPluginMessageReceived(String var1, Player var2, byte[] var3) {
       UUID var4 = this.plugin.calls().hearing.get(var2.getUniqueId());
-      if (var4 != null && var3.length != 0 && var3.length <= 500 && this.limits.computeIfAbsent(var2.getUniqueId(), var0 -> new Limit(15.0, 27.0)).take()) {
+      if (var4 != null && var3.length != 0 && var3.length <= 500 && this.limits.computeIfAbsent(var2.getUniqueId(), var0 -> new Limit(30.0, 55.0)).take()) {
          Player var5 = Bukkit.getPlayer(var4);
          if (var5 != null && this.has(var4)) {
             var5.sendPluginMessage(this.plugin, "akhuphone:voice", var3);

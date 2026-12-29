@@ -16,6 +16,7 @@ final class Webcam {
    private final Object device = new Object();
    private Webcam.Session session;
    private volatile boolean open;
+   private volatile boolean wide;
    private volatile BufferedImage preview;
 
    Webcam(Webcam.Opener opener, Executor game, Consumer<BufferedImage> film, Consumer<String> say) {
@@ -35,6 +36,10 @@ final class Webcam {
 
    BufferedImage preview() {
       return this.preview;
+   }
+
+   void wide(boolean yes) {
+      this.wide = yes;
    }
 
    void start() {
@@ -126,10 +131,10 @@ final class Webcam {
             Webcam.Frame frame = camera.next(want);
             if (frame != null && want) {
                sent = now;
-               BufferedImage image = Pictures.phone(frame.rgb, frame.width, frame.height);
+               BufferedImage image = Pictures.phone(frame.rgb, frame.width, frame.height, Webcam.this.wide);
                if (!Pictures.empty(image)) {
                   good = now;
-                  Webcam.this.preview = Pictures.scale(image, 90, 160);
+                  Webcam.this.preview = image.getWidth() > image.getHeight() ? Pictures.scale(image, 160, 90) : Pictures.scale(image, 90, 160);
                   if (this.running) {
                      Webcam.this.film.accept(image);
                   }

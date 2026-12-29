@@ -32,6 +32,23 @@ final class Glass {
    private static final Glass.Pose OPEN = new Glass.Pose(0.42, 0.52, 0.88, -5.0, 10.0);
    private static final Glass.Pose AWAY = new Glass.Pose(0.42, 1.65, 0.88, -5.0, 25.0);
    private static final Glass.Pose CORNER = new Glass.Pose(0.1, 0.7, 0.5, 14.0, 6.0);
+   /** The same on the other side, where it does not cover the chat. */
+   private static final Glass.Pose CORNER_RIGHT = new Glass.Pose(1.0 - CORNER.x, CORNER.y, CORNER.size, -CORNER.turn, CORNER.lean);
+   /** While the player walks around with the phone open, it moves aside and leaves the view free. */
+   private static final Glass.Pose WALK = new Glass.Pose(0.83, 0.52, 0.72, -10.0, 6.0);
+   private boolean moves;
+   private double speed;
+   private double step;
+   /** The free room around an open phone, as a part of the screen. */
+   private static final double EDGE = 0.015;
+   private double aside;
+   private boolean walking;
+   /** Lying on its side the phone is as high as it was wide, so there is room to make it bigger. */
+   private static final double WIDE = 1.2;
+   private volatile boolean wide;
+   private double rolled;
+   private double roll;
+   private boolean turned;
    private final Film film;
    private final Glass.Layer screen = new Glass.Layer("screen");
    private final Glass.Layer front = new Glass.Layer("case");
@@ -54,6 +71,8 @@ final class Glass {
 
    Glass(Film film) {
       this.film = film;
+      // Getting a picture ready takes some milliseconds. This way the game does not wait for it.
+      film.screens(image -> this.own.put(image, false), image -> this.other.put(image, false));
    }
 
    void screen(BufferedImage image, List<Phone.Video> video, String rgb) {
@@ -75,21 +94,114 @@ final class Glass {
       this.videos = List.copyOf(video);
    }
 
+   void wide(boolean yes) {
+      this.wide = yes;
+   }
+
+   void moves(boolean there, double speed, boolean walking) {
+      this.moves = there;
+      this.speed = this.speed + (speed - this.speed) * 0.15;
+      this.walking = walking;
+   }
+
+   /** Moves an open phone back onto the screen, and makes it smaller where the window is too narrow for it. */
+   private Glass.Pose inside(Glass.Pose pose, double t) {
+      for (int i = 0; i < 3; i++) {
+         double[] edge = this.edges(pose);
+         double wide = (edge[2] - edge[0]) / (1.0 - 2.0 * EDGE);
+         double high = (edge[3] - edge[1]) / (1.0 - 2.0 * EDGE);
+         double much = Math.max(1.0, Math.max(wide, high));
+         double x = Math.max(0.0, EDGE - edge[0]) - Math.max(0.0, edge[2] - 1.0 + EDGE);
+         double y = Math.max(0.0, EDGE - edge[1]) - Math.max(0.0, edge[3] - 1.0 + EDGE);
+         if (much > 1.0) {
+            pose = pose.to(new Glass.Pose(0.5, 0.5, pose.size / much, pose.turn, pose.lean), t);
+         } else {
+            pose = new Glass.Pose(pose.x + x * t, pose.y + y * t, pose.size, pose.turn, pose.lean);
+         }
+      }
+
+      return pose;
+   }
+
+   /** Left, top, right and bottom of the case as parts of the screen. */
+   private double[] edges(Glass.Pose pose) {
+      Glass.Pose before = this.now;
+      this.now = pose;
+      double[] edge = new double[]{9.0, 9.0, -9.0, -9.0};
+      for (double[] corner : new double[][]{{0.0, 0.0}, {604.0, 0.0}, {0.0, 1024.0}, {604.0, 1024.0}}) {
+         for (double depth : new double[]{0.0, 45.0}) {
+            double[] at = this.project(corner[0], corner[1], depth);
+            edge[0] = Math.min(edge[0], at[0] / this.w);
+            edge[1] = Math.min(edge[1], at[1] / this.h);
+            edge[2] = Math.max(edge[2], at[0] / this.w);
+            edge[3] = Math.max(edge[3], at[1] / this.h);
+         }
+      }
+
+      this.now = before;
+      return edge;
+   }
+
+   /** Where the case would be in a window of this size, for tests. */
+   double[] place(int w, int h, boolean walks, boolean lies) {
+      this.w = w;
+      this.h = h;
+      this.roll = lies ? -Math.PI / 2.0 : 0.0;
+      Glass.Pose pose = walks ? WALK : OPEN;
+      return this.edges(this.inside(lies ? new Glass.Pose(pose.x, pose.y, pose.size * WIDE, pose.turn * 0.4, pose.lean * 0.5) : pose, 1.0));
+   }
+
+   /** Where the small phone of a call would be in a window of this size, for tests. */
+   double[] small(int w, int h, boolean right) {
+      this.w = w;
+      this.h = h;
+      this.roll = 0.0;
+      return this.edges(this.inside(right ? CORNER_RIGHT : CORNER, 1.0));
+   }
+
+   /** Breathing while standing, and a swing with every step. */
+   private Glass.Pose sway(Glass.Pose pose, double seconds, long time) {
+      this.step += seconds * 9.0 * Math.min(1.0, this.speed);
+      double breath = Math.sin(time / 1.0E9 * 1.3) * 0.0012;
+      return new Glass.Pose(
+         pose.x + Math.sin(this.step) * 0.007 * this.speed,
+         pose.y + breath + Math.abs(Math.cos(this.step)) * 0.011 * this.speed,
+         pose.size,
+         pose.turn + Math.sin(this.step) * 1.1 * this.speed,
+         pose.lean + breath * 300.0
+      );
+   }
+
    void banner(BufferedImage image) {
       this.banner.put(image, false);
    }
 
-   void draw(GuiGraphicsExtractor g, boolean open, boolean corner) {
+   void draw(GuiGraphicsExtractor g, boolean open, boolean corner, boolean right) {
       long time = System.nanoTime();
       double step = Math.min(0.1, (time - this.last) / 1.0E9);
       this.last = time;
       this.w = g.guiWidth();
       this.h = g.guiHeight();
       this.shown = Math.clamp(this.shown + (open ? step : -step) / 0.2, 0.0, 1.0);
-      Glass.Pose aim = corner ? CORNER : AWAY;
+      Glass.Pose aim = corner ? this.inside(right ? CORNER_RIGHT : CORNER, 1.0) : AWAY;
       this.rest = this.rest.to(aim, Math.min(1.0, step * 12.0));
       double t = 1.0 - (1.0 - this.shown) * (1.0 - this.shown) * (1.0 - this.shown);
-      this.now = this.rest.to(OPEN, t);
+      this.aside = Math.clamp(this.aside + (this.walking ? step : -step) / 0.25, 0.0, 1.0);
+      double k = this.aside * this.aside * (3.0 - 2.0 * this.aside);
+      this.now = this.rest.to(OPEN.to(WALK, k), t);
+      boolean lies = this.wide && open;
+      this.rolled = Math.clamp(this.rolled + (lies ? step : -step) / 0.28, 0.0, 1.0);
+      double r = this.rolled * this.rolled * (3.0 - 2.0 * this.rolled);
+      this.roll = -Math.PI / 2.0 * r;
+      this.now = new Glass.Pose(this.now.x, this.now.y, this.now.size * (1.0 + (WIDE - 1.0) * r), this.now.turn * (1.0 - 0.6 * r), this.now.lean * (1.0 - 0.5 * r));
+      if (open) {
+         this.now = this.inside(this.now, t);
+      }
+
+      if (this.moves && open) {
+         this.now = this.sway(this.now, step, time);
+      }
+
       if (open || corner || this.now.y < 1.5) {
          this.phone(g);
       }
@@ -111,14 +223,19 @@ final class Glass {
          for (Phone.Video v : this.videos) {
             BufferedImage picture = v.own() ? this.film.own() : this.film.other();
             Glass.Layer layer = v.own() ? this.own : this.other;
-            layer.put(picture, false);
+            if (picture != null) {
+               layer.put(picture, false);
+            }
+
             TextureSetup moving = layer.view();
             if (moving != null && picture != null) {
-               double box = (double)v.w() / v.h();
+               this.turned = this.rolled > 0.5;
+               double box = this.turned ? (double)v.h() / v.w() : (double)v.w() / v.h();
                double is = (double)picture.getWidth() / picture.getHeight();
                double cutX = is > box ? (1.0 - box / is) / 2.0 : 0.0;
                double cutY = is < box ? (1.0 - is / box) / 2.0 : 0.0;
                this.add(g, RenderPipelines.GUI_TEXTURED, moving, 32 + v.x(), 32 + v.y(), v.w(), v.h(), v.r(), 0.0, cutX, cutY, 1.0 - cutX, 1.0 - cutY);
+               this.turned = false;
                g.nextStratum();
             }
          }
@@ -169,8 +286,9 @@ final class Glass {
                double[] s = this.project(x + p[0], y + p[1], depth);
                corners[at++] = (float)s[0];
                corners[at++] = (float)s[1];
-               corners[at++] = (float)(u0 + (u1 - u0) * p[0] / bw);
-               corners[at++] = (float)(v0 + (v1 - v0) * p[1] / bh);
+               // On a phone that lies on its side the picture still stands upright.
+               corners[at++] = (float)(u0 + (u1 - u0) * (this.turned ? p[1] / bh : p[0] / bw));
+               corners[at++] = (float)(v0 + (v1 - v0) * (this.turned ? 1.0 - p[0] / bw : p[1] / bh));
             }
          }
       }
@@ -223,8 +341,10 @@ final class Glass {
 
    double[] project(double px, double py, double depth) {
       double s = this.h * this.now.size / 1024.0;
-      double x = (px - 302.0) * s;
-      double y = (py - 512.0) * s;
+      double flatX = (px - 302.0) * s;
+      double flatY = (py - 512.0) * s;
+      double x = flatX * Math.cos(this.roll) - flatY * Math.sin(this.roll);
+      double y = flatX * Math.sin(this.roll) + flatY * Math.cos(this.roll);
       double[] m = this.turn();
       double a = Math.toRadians(this.now.turn);
       double b = Math.toRadians(this.now.lean);
@@ -249,7 +369,9 @@ final class Glass {
       double det = a * d - b * c;
       double x = (dx * f * d - b * dy * f) / det;
       double y = (a * dy * f - dx * f * c) / det;
-      return new int[]{(int)Math.round(x / s + 302.0 - 32.0), (int)Math.round(y / s + 512.0 - 32.0)};
+      double flatX = x * Math.cos(this.roll) + y * Math.sin(this.roll);
+      double flatY = y * Math.cos(this.roll) - x * Math.sin(this.roll);
+      return new int[]{(int)Math.round(flatX / s + 302.0 - 32.0), (int)Math.round(flatY / s + 512.0 - 32.0)};
    }
 
    private void banner(GuiGraphicsExtractor g, double step) {
@@ -354,8 +476,8 @@ final class Glass {
       private ByteBuffer data;
       private int w;
       private int h;
-      private boolean fresh;
-      private BufferedImage last;
+      private volatile boolean fresh;
+      private volatile BufferedImage last;
       private GpuTexture texture;
       private GpuTextureView view;
 

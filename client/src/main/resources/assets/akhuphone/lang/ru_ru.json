@@ -1,0 +1,6 @@
+{
+  "key.category.akhuphone.keys": "Akhu Phone",
+  "key.akhuphone.phone": "Open the phone",
+  "key.akhuphone.side": "Телефон на другую сторону во время звонка",
+  "akhuphone.same_key": "AKHU Phone: клавишу %s использует ещё «%s». Выберите для телефона другую клавишу в настройках управления или откройте его командой /phone."
+}

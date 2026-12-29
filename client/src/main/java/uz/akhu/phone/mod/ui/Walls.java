@@ -22,7 +22,14 @@ final class Walls {
    private Walls() {
    }
 
-   static BufferedImage paint(int n) {
+   static BufferedImage paint(int which) {
+      // A wallpaper is a picture, so dark mode leaves its colours alone.
+      BufferedImage[] made = new BufferedImage[1];
+      Ui.asIs(() -> made[0] = draw(which));
+      return made[0];
+   }
+
+   private static BufferedImage draw(int n) {
       BufferedImage img = new BufferedImage(540, 1170, 3);
       Graphics2D g = Ui.graphics(img);
       switch (n) {

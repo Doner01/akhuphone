@@ -11,7 +11,7 @@ import uz.akhu.phone.mod.ui.Host;
 
 final class Film {
    private static final int BIGGEST = 28000;
-   private static final int[] WIDTHS = new int[]{480, 360, 270, 216};
+   private static final int[] WIDTHS = new int[]{540, 480, 360, 270, 216};
    private static final double FASTEST = 900000.0;
    private static final double SLOWEST = 50000.0;
    private static final byte[] GOT_IT = new byte[]{1};
@@ -25,7 +25,10 @@ final class Film {
    private final AtomicReference<byte[]> newest = new AtomicReference<>();
    private volatile BufferedImage own;
    private volatile BufferedImage other;
-   private Host.Cam cam = Host.Cam.OFF;
+   private volatile Consumer<BufferedImage> ownScreen = image -> {};
+   private volatile Consumer<BufferedImage> recorder = image -> {};
+   private volatile Consumer<BufferedImage> otherScreen = image -> {};
+   private volatile Host.Cam cam = Host.Cam.OFF;
    private boolean live;
    private final ArrayDeque<Long> waiting = new ArrayDeque<>();
    private double budget = 600000.0;
@@ -34,6 +37,7 @@ final class Film {
    private long next;
    private static final int IN_FLIGHT = 8;
    private volatile double zoom = 1.0;
+   private volatile String filter = "none";
    private final AtomicReference<Film.Shot> pending = new AtomicReference<>();
    private final ExecutorService encoder = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "AkhuPhone video out");
@@ -54,6 +58,16 @@ final class Film {
 
    BufferedImage other() {
       return this.other;
+   }
+
+   /** Where new pictures go right away, on the thread that made them. */
+   void screens(Consumer<BufferedImage> own, Consumer<BufferedImage> other) {
+      this.ownScreen = own;
+      this.otherScreen = other;
+   }
+
+   void recorder(Consumer<BufferedImage> recorder) {
+      this.recorder = recorder;
    }
 
    synchronized void cam(Host.Cam to) {
@@ -80,6 +94,10 @@ final class Film {
       }
    }
 
+   void filter(String name) {
+      this.filter = name;
+   }
+
    void zoom(double to) {
       this.zoom = to;
    }
@@ -91,6 +109,12 @@ final class Film {
          int w = (int)(image.getWidth() / near);
          int h = (int)(image.getHeight() / near);
          image = Pictures.scale(image.getSubimage((image.getWidth() - w) / 2, (image.getHeight() - h) / 2, w, h), image.getWidth(), image.getHeight());
+      }
+
+      image = Filters.apply(image, this.filter);
+      if (this.cam == by) {
+         this.ownScreen.accept(image);
+         this.recorder.accept(image);
       }
 
       synchronized (this) {
@@ -136,7 +160,10 @@ final class Film {
       byte[] data;
       try {
          BufferedImage image = shot.image();
-         data = Pictures.jpeg(width == image.getWidth() ? image : Pictures.scale(image, width, width * 854 / 480), how);
+         boolean wide = image.getWidth() > image.getHeight();
+         int across = wide ? width * 16 / 9 : width;
+         int down = wide ? width : width * 16 / 9;
+         data = Pictures.jpeg(across == image.getWidth() ? image : Pictures.scale(image, across, down), how);
       } catch (IOException var11) {
          AkhuPhoneMod.LOG.debug("Video", var11);
          return;
@@ -207,6 +234,10 @@ final class Film {
       byte[] data = this.newest.getAndSet(null);
       if (data != null) {
          BufferedImage image = Pictures.read(data);
+         if (image != null) {
+            this.otherScreen.accept(image);
+         }
+
          synchronized (this) {
             if (this.live && (image != null || data.length == 0)) {
                this.other = image;

@@ -364,7 +364,7 @@ final class Relay implements PluginMessageListener {
          String var6 = null;
          UUID var7 = chat(var2.to);
          if (var2.text != null) {
-            if (var7 != null && (var7.equals(Store.ALL) || var3.knows(var7)) && !var7.equals(var1)) {
+            if (var7 != null && var3.reaches(var1, var7) && !var7.equals(var1)) {
                if (!this.writing.computeIfAbsent(var1, var0 -> new Limit(5.0, 0.5)).take()) {
                   var6 = "Slow down a little.";
                } else {
@@ -377,14 +377,14 @@ final class Relay implements PluginMessageListener {
 
          UUID var8 = chat(var2.open);
          List var9 = null;
-         if (var8 != null && (var8.equals(Store.ALL) || var3.knows(var8)) && !var8.equals(var1)) {
-            var3.seen(var1, var8);
+         if (var8 != null && var3.reaches(var1, var8) && !var8.equals(var1)) {
+            this.plugin.read(var1, var8);
             var9 = var3.chat(var1, var8)
                .stream()
                .filter(var1x -> var1x.time() > var2.since)
                .map(
                   var2x -> new Relay.Line(
-                     var2x.time(), var3.name(var2x.from()), var2x.from().equals(var1), String.valueOf(var2x.kind()), var2x.kind() == 'p' ? "" : var2x.text()
+                     var2x.time(), var3.name(var2x.from()), var2x.from().equals(var1), String.valueOf(var2x.kind()), Store.file(var2x.kind()) ? "" : var2x.text()
                   )
                )
                .toList();
@@ -408,8 +408,9 @@ final class Relay implements PluginMessageListener {
                this.plugin.visible(var5),
                var2.unread(var1, var5),
                var7 == null ? 0L : var7.time(),
-               var7 == null ? "" : (var7.kind() == 'p' ? "Photo" : begin(var7.text())),
-               var7 != null && var7.from().equals(var1)
+               var7 == null ? "" : last(var7),
+               var7 != null && var7.from().equals(var1),
+               var2.group(var5) != null
             )
          );
       }
@@ -429,6 +430,15 @@ final class Relay implements PluginMessageListener {
          .toList();
    }
 
+   private static String last(Store.Message line) {
+      return switch (line.kind()) {
+         case 'p' -> "Photo";
+         case 'v' -> "Video";
+         case 'a' -> "Voice message";
+         default -> begin(line.text());
+      };
+   }
+
    private static String begin(String var0) {
       return var0.codePointCount(0, var0.length()) <= 60 ? var0 : var0.substring(0, var0.offsetByCodePoints(0, 60)) + "...";
    }
@@ -439,7 +449,7 @@ final class Relay implements PluginMessageListener {
    record Ask(String open, long since, boolean people, String to, String text) {
    }
 
-   record Chat(String id, String name, boolean online, int unread, long time, String last, boolean mine) {
+   record Chat(String id, String name, boolean online, int unread, long time, String last, boolean mine, boolean group) {
    }
 
    static final class Key {

@@ -90,6 +90,8 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
    private ZoneId zone;
    private VoiceChannel voice;
    private AppChannel app;
+   private Groups groups;
+   private Friends friends;
    private Predicate<Player> loggedIn = var0 -> true;
 
    public void onEnable() {
@@ -123,6 +125,8 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
       this.relay = new Relay(this);
       this.voice = new VoiceChannel(this);
       this.app = new AppChannel(this);
+      this.groups = new Groups(this);
+      this.friends = new Friends(this);
       this.findAuthMe();
       NamespacedKey var1 = new NamespacedKey(this, "phone");
       Bukkit.removeRecipe(var1);
@@ -256,6 +260,25 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
       return this.app;
    }
 
+   boolean worldSounds() {
+      return this.getConfig().getBoolean("world-sounds", true);
+   }
+
+   Friends friends() {
+      return this.friends;
+   }
+
+   Groups groups() {
+      return this.groups;
+   }
+
+   /** Somebody looked at a chat. In a private chat the other one gets to know. */
+   void read(UUID me, UUID chat) {
+      if (this.store.seen(me, chat) && !chat.equals(Store.ALL) && this.store.group(chat) == null && !this.store.person(me).hideSeen && this.blockade(me, chat) == null) {
+         this.app.read(chat, me, this.store.readBy(me, chat));
+      }
+   }
+
    Relay relay() {
       return this.relay;
    }
@@ -349,9 +372,23 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
 
    /** Why these two cannot write to or call each other, or null when they can. The group is open to everybody. */
    String refusal(UUID from, UUID to) {
+      Group group = this.store.group(to);
       if (to.equals(Store.ALL)) {
          return null;
-      } else if (this.store.person(from).blocked.contains(to)) {
+      } else if (group != null) {
+         return group.members.containsKey(from) ? null : "You are not in this group.";
+      } else if (this.blockade(from, to) != null) {
+         return this.blockade(from, to);
+      } else if (this.store.person(to).onlyFriends && !this.store.person(to).friends.contains(from)) {
+         return this.store.name(to) + " takes calls and messages from friends only.";
+      } else {
+         return null;
+      }
+   }
+
+   /** Why one of these two does not want to hear from the other, or null. */
+   String blockade(UUID from, UUID to) {
+      if (this.store.person(from).blocked.contains(to)) {
          return "You blocked " + this.store.name(to) + ". Use /phone unblock " + this.store.name(to) + " first.";
       } else {
          return this.store.person(to).blocked.contains(from) ? this.store.name(to) + " does not take calls or messages from you." : null;
@@ -359,15 +396,9 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
    }
 
    private void block(Player player, UUID other, boolean yes) {
-      Store.Person me = this.store.person(player.getUniqueId());
       String name = "<yellow>" + this.store.name(other) + "</yellow>";
-      if (yes ? me.blocked.add(other) : me.blocked.remove(other)) {
-         this.store.save(player.getUniqueId());
-         Calls.Call call = this.calls.of(player.getUniqueId());
-         if (yes && call != null && call.other(player.getUniqueId()).id.equals(other)) {
-            this.calls.end(player.getUniqueId(), "Call ended");
-         }
-
+      if (this.friends.block(player.getUniqueId(), other, yes)) {
+         this.app.friends(player.getUniqueId(), other, "gone");
          this.say(player, yes ? name + " cannot call you or write to you any more." : name + " can call you and write to you again.");
       } else {
          this.say(player, name + (yes ? " is blocked already." : " is not blocked."));
@@ -394,13 +425,16 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
             this.phone(var1).arrived(var3);
          }
 
-         boolean var8 = var3.equals(Store.ALL);
-         UUID var9 = var8 ? Store.ALL : var1;
+         Group group = this.store.group(var3);
+         boolean var8 = var3.equals(Store.ALL) || group != null;
+         UUID var9 = var8 ? var3 : var1;
          Component var10 = mm("<gradient:#4a9bff:#b06bff>" + (var8 ? "Phone group" : "Phone") + "</gradient> <dark_gray>»</dark_gray> <aqua>")
             .append(Component.text(var2 + ": ", NamedTextColor.AQUA))
-            .append(Component.text(var4 == 'p' ? "sent a photo" : var6, NamedTextColor.WHITE));
+            .append(Component.text(var4 == 'p' ? "sent a photo" : (var4 == 'v' ? "sent a video" : (var4 == 'a' ? "sent a voice message" : var6)), NamedTextColor.WHITE));
 
-         for (Player var12 : var8 ? List.copyOf(Bukkit.getOnlinePlayers()) : online(var3)) {
+         for (Player var12 : group != null
+            ? group.members.keySet().stream().flatMap(id -> online(id).stream()).toList()
+            : (var8 ? List.copyOf(Bukkit.getOnlinePlayers()) : online(var3))) {
             if (!var12.getUniqueId().equals(var1) && this.ready(var12) && !this.app.message(var12, var9, var7) && !this.phone(var12).arrived(var9)) {
                if (var8) {
                   var12.sendActionBar(var10);

@@ -1,6 +1,7 @@
 package uz.akhu.phone;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 
@@ -29,7 +32,10 @@ final class AppChannel implements PluginMessageListener {
    static final String VIDEO = "akhuphone:video";
    static final String PHOTO = "akhuphone:photo";
    private static final int PICTURE = 28000;
-   private static final int PARTS = 8;
+   private static final int PARTS = 12;
+   /** Videos and voice messages may be bigger than photos. */
+   private static final int CLIP = 220;
+   private static final byte[] CLIP_START = "AKC1".getBytes(StandardCharsets.US_ASCII);
    private static final int HEAD = 18;
    private static final int LINES = 60;
    private static final Gson GSON = new Gson();
@@ -170,6 +176,66 @@ final class AppChannel implements PluginMessageListener {
       }
    }
 
+   /** Tells a player that somebody has read their messages. */
+   void read(UUID to, UUID by, long time) {
+      if (this.has(to)) {
+         JsonObject read = new JsonObject();
+         read.addProperty("chat", by.toString());
+         read.addProperty("time", time);
+         this.event(Bukkit.getPlayer(to), "read", read);
+      }
+   }
+
+   private JsonElement people(java.util.Collection<UUID> all) {
+      return GSON.toJsonTree(all.stream().map(id -> new Relay.Someone(id.toString(), this.plugin.store().name(id), this.plugin.visible(id))).toList());
+   }
+
+   /** Tells a player that somebody asked to be friends, said yes, or is not a friend any more. */
+   void friends(UUID to, UUID by, String what) {
+      if (this.has(to)) {
+         JsonObject event = new JsonObject();
+         event.addProperty("id", by.toString());
+         event.addProperty("name", this.plugin.store().name(by));
+         event.addProperty("what", what);
+         this.event(Bukkit.getPlayer(to), "friends", event);
+      }
+   }
+
+   private void deleted(UUID by, UUID chat, long time) {
+      Group group = this.plugin.store().group(chat);
+      boolean all = chat.equals(Store.ALL);
+      for (UUID id : List.copyOf(this.users.keySet())) {
+         if (all || id.equals(by) || (group == null ? id.equals(chat) : group.members.containsKey(id))) {
+            JsonObject gone = new JsonObject();
+            gone.addProperty("chat", (all || group != null || id.equals(by) ? chat : by).toString());
+            gone.addProperty("time", time);
+            this.event(Bukkit.getPlayer(id), "deleted", gone);
+         }
+      }
+   }
+
+   /** Tells a player that they are not in a group any more. */
+   void gone(UUID who, UUID group) {
+      if (this.has(who)) {
+         JsonObject gone = new JsonObject();
+         gone.addProperty("chat", group.toString());
+         this.event(Bukkit.getPlayer(who), "gone", gone);
+      }
+   }
+
+   static String place(Location at) {
+      String world = switch (at.getWorld().getEnvironment()) {
+         case NORMAL -> "Overworld";
+         case NETHER -> "Nether";
+         case THE_END -> "The End";
+         default -> at.getWorld().getName();
+      };
+      return world + "  " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ();
+   }
+
+   record Recent(String id, String name, boolean online, long time, String text, boolean mine) {
+   }
+
    private Relay.Line line(UUID var1, Store.Message var2) {
       return new Relay.Line(var2.time(), this.plugin.store().name(var2.from()), var2.from().equals(var1), String.valueOf(var2.kind()), var2.text());
    }
@@ -198,7 +264,10 @@ final class AppChannel implements PluginMessageListener {
          return;
       }
 
-      new JsonObject();
+      if (var4.has("do") && var4.get("do").isJsonPrimitive() && var4.get("do").getAsString().equals("noise")) {
+         this.noise(var1, var2, var4);
+         return;
+      }
 
       JsonObject var5;
       try {
@@ -213,6 +282,47 @@ final class AppChannel implements PluginMessageListener {
             var5.add("n", var7);
             this.send(var1, var5);
          }
+      }
+   }
+
+   /** Whether the mods of both players carry the sounds of the game themselves. */
+   boolean carrySounds(UUID one, UUID two) {
+      AppChannel.User a = this.users.get(one);
+      AppChannel.User b = this.users.get(two);
+      return a != null && b != null && a.version >= 4 && b.version >= 4;
+   }
+
+   /** The sounds of the game around somebody in a call, for the one on the other end. */
+   private void noise(Player from, AppChannel.User user, JsonObject what) {
+      UUID to = this.plugin.calls().hearing.get(from.getUniqueId());
+      Player other = to == null ? null : Bukkit.getPlayer(to);
+      if (other == null || !user.noises.take() || !this.carrySounds(from.getUniqueId(), to) || !this.plugin.worldSounds() || WorldSounds.near(from, other)) {
+         return;
+      }
+
+      JsonArray good = new JsonArray();
+      try {
+         for (JsonElement one : what.getAsJsonArray("s")) {
+            JsonArray sound = one.getAsJsonArray();
+            String name = sound.get(0).getAsString();
+            float loud = sound.get(1).getAsFloat();
+            float pitch = sound.get(2).getAsFloat();
+            if (good.size() < 12 && name.matches("[a-z0-9_.-]{1,40}:[a-z0-9_./-]{1,80}") && loud > 0.0F && pitch > 0.0F) {
+               JsonArray clean = new JsonArray();
+               clean.add(name);
+               clean.add(Math.min(1.0F, loud));
+               clean.add(Math.clamp(pitch, 0.5F, 2.0F));
+               good.add(clean);
+            }
+         }
+      } catch (IllegalStateException | UnsupportedOperationException | NullPointerException | IllegalArgumentException | IndexOutOfBoundsException | ClassCastException e) {
+         return;
+      }
+
+      if (!good.isEmpty()) {
+         JsonObject event = new JsonObject();
+         event.add("s", good);
+         this.event(other, "noise", event);
       }
    }
 
@@ -234,6 +344,15 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("name", var1.getName());
             var6.addProperty("quiet", var5.person(var4).quiet);
             var6.addProperty("seen", true);
+            var6.addProperty("version", 6);
+            var2.version = var3.has("v") ? var3.get("v").getAsInt() : 1;
+            JsonObject holds = new JsonObject();
+            this.users.forEach((id, user) -> {
+               if (user.holds > 0 && !id.equals(var4) && this.plugin.visible(id)) {
+                  holds.addProperty(id.toString(), user.holds);
+               }
+            });
+            var6.add("holds", holds);
             break;
          case "chats":
             var6.add("chats", GSON.toJsonTree(this.plugin.relay().chats(var4)));
@@ -245,7 +364,11 @@ final class AppChannel implements PluginMessageListener {
             UUID var18 = this.known(var4, var3, "chat");
             long var19 = var3.has("before") ? var3.get("before").getAsLong() : Long.MAX_VALUE;
             List<Store.Message> var12 = var5.chat(var4, var18).stream().filter(var2x -> var2x.time() < var19).toList();
-            var5.seen(var4, var18);
+            this.plugin.read(var4, var18);
+            if (var5.group(var18) == null && !var18.equals(Store.ALL) && !var5.person(var18).hideSeen) {
+               var6.addProperty("read", var5.readBy(var18, var4));
+            }
+
             var6.addProperty("chat", var18.toString());
             var6.add(
                "lines", GSON.toJsonTree(var12.subList(Math.max(0, var12.size() - 60), var12.size()).stream().map(var2x -> this.line(var4, var2x)).toList())
@@ -256,7 +379,138 @@ final class AppChannel implements PluginMessageListener {
             }
             break;
          case "seen":
-            var5.seen(var4, this.known(var4, var3, "chat"));
+            this.plugin.read(var4, this.known(var4, var3, "chat"));
+            break;
+         case "typing":
+            UUID reader = this.known(var4, var3, "chat");
+            if (var5.knows(reader) && this.plugin.visible(var4) && this.plugin.refusal(var4, reader) == null && this.has(reader)) {
+               JsonObject typing = new JsonObject();
+               typing.addProperty("chat", var4.toString());
+               this.event(Bukkit.getPlayer(reader), "typing", typing);
+            }
+            break;
+         case "where":
+            UUID friend = this.known(var4, var3, "to");
+            if (this.plugin.phone(var4).tooFast()) {
+               return error("Slow down a little.");
+            }
+
+            String hidden = this.plugin.send(var4, var1.getName(), friend, 'l', place(var1.getLocation()));
+            if (hidden != null) {
+               return error(hidden);
+            }
+            break;
+         case "hold":
+            var2.holds = Math.clamp(var3.get("how").getAsInt(), 0, 2);
+            if (this.plugin.visible(var4)) {
+               JsonObject hold = new JsonObject();
+               hold.addProperty("id", var4.toString());
+               hold.addProperty("how", var2.holds);
+               this.users.keySet().stream().filter(id -> !id.equals(var4)).toList().forEach(id -> this.event(Bukkit.getPlayer(id), "hold", hold));
+            }
+            break;
+         case "friends":
+            Store.Person self = var5.person(var4);
+            var6.add("friends", this.people(self.friends));
+            var6.add("requests", this.people(self.asked));
+            var6.add("sent", this.people(var5.askedBy(var4)));
+            var6.add("blocked", this.people(self.blocked));
+            var6.addProperty("onlyFriends", self.onlyFriends);
+            var6.addProperty("hideSeen", self.hideSeen);
+            break;
+         case "friend":
+            UUID mate = UUID.fromString(var3.get("who").getAsString());
+            String answer = var3.get("what").getAsString();
+            if (this.plugin.phone(var4).tooFast()) {
+               return error("Slow down a little.");
+            } else if (answer.equals("ask") || answer.equals("yes")) {
+               String no = answer.equals("ask") ? this.plugin.friends().ask(var4, mate) : this.plugin.friends().accept(var4, mate);
+               if (no != null) {
+                  return error(no);
+               }
+            } else if (var5.knows(mate)) {
+               this.plugin.friends().remove(var4, mate);
+            }
+            break;
+         case "block":
+            UUID pest = UUID.fromString(var3.get("who").getAsString());
+            if (pest.equals(var4) || !var5.knows(pest)) {
+               return error("This player is not known.");
+            }
+
+            this.plugin.friends().block(var4, pest, var3.get("on").getAsBoolean());
+            break;
+         case "privacy":
+            if (var3.has("onlyFriends")) {
+               var5.person(var4).onlyFriends = var3.get("onlyFriends").getAsBoolean();
+            }
+
+            if (var3.has("hideSeen")) {
+               var5.person(var4).hideSeen = var3.get("hideSeen").getAsBoolean();
+            }
+
+            var5.save(var4);
+            break;
+         case "delete":
+            UUID where = this.known(var4, var3, "chat");
+            long time = var3.get("time").getAsLong();
+            if (!var5.delete(var4, where, time)) {
+               return error("This message is gone.");
+            }
+
+            this.deleted(var4, where, time);
+            break;
+         case "calls":
+            var6.add(
+               "calls",
+               GSON.toJsonTree(
+                  var5.calls(var4)
+                     .stream()
+                     .map(
+                        recent -> new AppChannel.Recent(
+                           recent.other().toString(),
+                           var5.name(recent.other()),
+                           this.plugin.visible(recent.other()),
+                           recent.line().time(),
+                           recent.line().text(),
+                           recent.line().from().equals(var4)
+                        )
+                     )
+                     .toList()
+               )
+            );
+            break;
+         case "group-new":
+            Set<UUID> others = new LinkedHashSet<>();
+            var3.getAsJsonArray("members").forEach(member -> others.add(UUID.fromString(member.getAsString())));
+            String name = var3.get("name").getAsString();
+            String problem = this.plugin.phone(var4).tooFast() ? "Slow down a little." : this.plugin.groups().problem(var4, name, others);
+            if (problem != null) {
+               return error(problem);
+            }
+
+            var6.addProperty("chat", this.plugin.groups().create(var4, name, others).toString());
+            break;
+         case "group":
+            Group group = var5.group(this.known(var4, var3, "chat"));
+            var6.addProperty("name", group.name);
+            var6.addProperty("owner", group.owner.toString());
+            var6.addProperty("mine", group.owner.equals(var4));
+            var6.add(
+               "members",
+               GSON.toJsonTree(group.members.keySet().stream().map(id -> new Relay.Someone(id.toString(), var5.name(id), this.plugin.visible(id))).toList())
+            );
+            break;
+         case "group-add":
+         case "group-remove":
+            UUID which = this.known(var4, var3, "chat");
+            UUID who = UUID.fromString(var3.get("who").getAsString());
+            String refusal = this.plugin.phone(var4).tooFast()
+               ? "Slow down a little."
+               : (var7.equals("group-add") ? this.plugin.groups().add(var4, which, who) : this.plugin.groups().remove(var4, which, who));
+            if (refusal != null) {
+               return error(refusal);
+            }
             break;
          case "send":
             UUID var17 = this.known(var4, var3, "to");
@@ -280,7 +534,8 @@ final class AppChannel implements PluginMessageListener {
                return error("Slow down a little.");
             }
 
-            String refused = this.plugin.send(var4, var1.getName(), var16, 'p', var10);
+            String kind = var3.has("kind") ? var3.get("kind").getAsString() : "p";
+            String refused = this.plugin.send(var4, var1.getName(), var16, kind.equals("v") ? 'v' : (kind.equals("a") ? 'a' : 'p'), var10);
             if (refused != null) {
                return error(refused);
             }
@@ -328,7 +583,7 @@ final class AppChannel implements PluginMessageListener {
 
    private UUID known(UUID var1, JsonObject var2, String var3) {
       UUID var4 = UUID.fromString(var2.get(var3).getAsString());
-      if (!var4.equals(var1) && (var4.equals(Store.ALL) || this.plugin.store().knows(var4))) {
+      if (!var4.equals(var1) && this.plugin.store().reaches(var1, var4)) {
          return var4;
       } else {
          throw new IllegalArgumentException();
@@ -340,7 +595,7 @@ final class AppChannel implements PluginMessageListener {
          .store()
          .partners(var1)
          .stream()
-         .anyMatch(var3 -> this.plugin.store().chat(var1, var3).stream().anyMatch(var1xx -> var1xx.kind() == 'p' && var1xx.text().equals(var2)));
+         .anyMatch(var3 -> this.plugin.store().chat(var1, var3).stream().anyMatch(var1xx -> Store.file(var1xx.kind()) && var1xx.text().equals(var2)));
    }
 
    private void video(Player var1, AppChannel.User var2, byte[] var3) {
@@ -377,9 +632,9 @@ final class AppChannel implements PluginMessageListener {
    private void upload(Player var1, AppChannel.User var2, byte[] var3) {
       if (var3.length > 18 && var3.length <= 28018) {
          String var4 = HexFormat.of().formatHex(var3, 0, 16);
-         byte var5 = var3[16];
-         byte var6 = var3[17];
-         if (var6 >= 1 && var6 <= 8 && var5 >= 0 && var5 < var6) {
+         int var5 = var3[16] & 255;
+         int var6 = var3[17] & 255;
+         if (var6 >= 1 && var6 <= CLIP && var5 < var6) {
             if (var5 == 0) {
                if (!var2.photos.take()) {
                   this.note(var1, "Slow down a little.");
@@ -409,13 +664,19 @@ final class AppChannel implements PluginMessageListener {
    }
 
    private static boolean good(byte[] var0) {
+      if (var0.length >= 10 && Arrays.equals(var0, 0, 4, CLIP_START, 0, 4)) {
+         return true;
+      } else if (var0.length > PARTS * 28000) {
+         return false;
+      }
+
       if (var0.length >= 4 && var0[0] == -1 && var0[1] == -40) {
          ImageReader var1 = ImageIO.getImageReadersByFormatName("jpeg").next();
 
          boolean var3;
          try (MemoryCacheImageInputStream var2 = new MemoryCacheImageInputStream(new ByteArrayInputStream(var0))) {
             var1.setInput(var2, true, true);
-            return var1.getWidth(0) <= 1280 && var1.getHeight(0) <= 1280;
+            return var1.getWidth(0) <= 1600 && var1.getHeight(0) <= 1600;
          } catch (RuntimeException | IOException var12) {
             var3 = false;
          } finally {
@@ -428,18 +689,24 @@ final class AppChannel implements PluginMessageListener {
       }
    }
 
-   private void download(Player var1, String var2, byte[] var3) {
-      if (var1.isOnline()) {
-         int var4 = (var3.length + 28000 - 1) / 28000;
+   private void download(Player to, String id, byte[] data) {
+      this.download(to, id, data, 0);
+   }
 
-         for (int var5 = 0; var5 < var4; var5++) {
-            byte[] var6 = Arrays.copyOfRange(var3, var5 * 28000, Math.min(var3.length, (var5 + 1) * 28000));
-            var1.sendPluginMessage(
-               this.plugin,
-               "akhuphone:photo",
-               ByteBuffer.allocate(18 + var6.length).put(HexFormat.of().parseHex(var2)).put((byte)var5).put((byte)var4).put(var6).array()
-            );
-         }
+   /** A few parts in every tick, so that a video does not hold up the game of the one who gets it. */
+   private void download(Player to, String id, byte[] data, int from) {
+      int count = (data.length + 28000 - 1) / 28000;
+      for (int part = from; part < Math.min(count, from + 2) && to.isOnline(); part++) {
+         byte[] piece = Arrays.copyOfRange(data, part * 28000, Math.min(data.length, (part + 1) * 28000));
+         to.sendPluginMessage(
+            this.plugin,
+            "akhuphone:photo",
+            ByteBuffer.allocate(18 + piece.length).put(HexFormat.of().parseHex(id)).put((byte)part).put((byte)count).put(piece).array()
+         );
+      }
+
+      if (from + 2 < count && to.isOnline()) {
+         Bukkit.getScheduler().runTaskLater(this.plugin, () -> this.download(to, id, data, from + 2), 1L);
       }
    }
 
@@ -455,5 +722,9 @@ final class AppChannel implements PluginMessageListener {
       String upload = "";
       byte[][] parts = new byte[0][];
       final Set<String> uploaded = new HashSet<>();
+      /** How the phone is held: 0 not at all, 1 looking at it, 2 for a selfie. */
+      int holds;
+      int version = 1;
+      final Limit noises = new Limit(12.0, 20.0);
    }
 }

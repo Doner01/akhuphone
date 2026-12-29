@@ -38,6 +38,7 @@ class BlockTest {
       set(plugin, "store", store);
       set(plugin, "app", app);
       set(plugin, "calls", calls);
+      set(plugin, "friends", new Friends(plugin));
       doReturn(true).when(plugin).ready(any());
       doNothing().when(plugin).say(any(), anyString());
       doNothing().when(plugin).note(any(), anyString());
