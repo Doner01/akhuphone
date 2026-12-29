@@ -13,10 +13,10 @@ import org.junit.jupiter.api.Test;
 
 /** Uses the phone like a player does: by looking at the screen and clicking what is there. */
 class PhoneTest {
-   private final BufferedImage screen = new BufferedImage(540, 960, 3);
+   private BufferedImage screen = new BufferedImage(540, 960, 3);
    private static final String[][] PAGES = new String[][]{
       {}, {"appdots"}, {"appdots", "newgroup"}, {"appdots", "chatp1", "profile"}, {"appdots", "chat" + FakeHost.GROUP, "groupinfo", "leave"}, {"appdots", "chat" + FakeHost.GROUP, "groupinfo", "addpeople"},
-      {"apppeople"}, {"appcamera", "filters"}, {"apppicture"}, {"apppicture", "shotffffffffffffffffffffffffffffff01"}, {"appdots", "chatp1", "voice"}, {"appgear"}, {"appcase"}, {"appbell"}, {"appphone"}, {"appwrite"}, {"appwrite", "newnote"}, {"appcalc"}, {"appclock"}, {"appsnake"}, {"apptiles"}, {"appbricks"}
+      {"apppeople"}, {"appcamera", "filters"}, {"apppicture"}, {"apppicture", "shotffffffffffffffffffffffffffffff01"}, {"appdots", "chatp1", "voice"}, {"appgear"}, {"appcase"}, {"appbell"}, {"appphone"}, {"appwrite"}, {"appwrite", "newnote"}, {"appcalc"}, {"appclock"}, {"appgames"}, {"appgames", "gamesnake", "play"}, {"appgames", "gameblocks", "play"}, {"appgames", "gamebee", "play"}, {"appgames", "gameslime", "play"}, {"appgames", "gamemines", "play"}, {"appgames", "gamebreaker", "play"}, {"appgames", "game2048", "play"}, {"appdots", "chatp3"}, {"appdots", "chatp3", "profile"}
    };
    private long now = 1_800_000_000_000L;
    private FakeHost host;
@@ -51,6 +51,152 @@ class PhoneTest {
       this.phone.press(at[0], at[1]);
       this.phone.release(at[0], at[1]);
       this.look();
+   }
+
+   private int colour(double x, double y) {
+      return this.screen.getRGB((int)(x * this.screen.getWidth() / 540.0), (int)(y * this.screen.getHeight() / 960.0));
+   }
+
+   /** Once a photo in a chat was only a small corner of itself. */
+   @Test
+   void photosFillTheirPlace() {
+      for (int width : new int[]{540, 810}) {
+         this.screen = new BufferedImage(width, width * 16 / 9, 3);
+         this.phone = new Phone(this.host);
+         this.phone.open();
+         this.look();
+         this.phone.scroll(1.0);
+         this.look();
+         this.click("appdots");
+         this.click("chatp3");
+         java.awt.geom.Rectangle2D r = this.phone.area("photo2");
+         assertEquals(384.0, r.getHeight());
+         for (double[] at : new double[][]{{0.05, 0.3}, {0.95, 0.3}, {0.5, 0.5}, {0.1, 0.9}, {0.9, 0.9}}) {
+            int c = this.colour(r.getX() + r.getWidth() * at[0], r.getY() + r.getHeight() * at[1]);
+            assertNotEquals(0xFFFFFFFF, c, "white at " + at[0] + " " + at[1]);
+            assertEquals(at[1] < 0.54 ? 0x79A6FF : 0x006000, at[1] < 0.54 ? c & 0xFFFFFF : c & 0x006000 | 0x006000);
+         }
+      }
+   }
+
+   /** The middle of a smile is the middle of its message. */
+   @Test
+   void smilesAreInTheMiddleOfTheMessage() {
+      for (String font : new String[]{"inter", "block"}) {
+         this.host.set("font", font);
+         this.phone = new Phone(this.host);
+         this.phone.open();
+         this.look();
+         this.phone.scroll(1.0);
+         this.look();
+         this.click("appdots");
+         this.click("chatp3");
+         java.awt.geom.Rectangle2D r = this.phone.area("line1");
+         int top = 9999;
+         int low = 0;
+         for (int y = (int)r.getY() - 10; y < r.getMaxY() + 10; y++) {
+            for (int x = (int)r.getMaxX() - 60; x < r.getMaxX() - 18; x++) {
+               java.awt.Color c = new java.awt.Color(this.screen.getRGB(x, y));
+               if (c.getRed() > 200 && c.getGreen() > 140 && c.getBlue() < 120) {
+                  top = Math.min(top, y);
+                  low = Math.max(low, y);
+               }
+            }
+         }
+
+         assertEquals(r.getCenterY(), (top + low) / 2.0, 2.0, font);
+         assertTrue(top >= r.getY() && low <= r.getMaxY(), font);
+      }
+
+      this.host.set("font", "inter");
+   }
+
+   /** Nothing covers the picture while the mouse rests, and everything is back when it moves. */
+   @Test
+   void cameraButtonsGoAwayAndComeBack() {
+      this.click("appcamera");
+      this.host.cam = Host.Cam.SELFIE;
+      this.phone.hover(200, 400);
+      this.look();
+      assertTrue(this.covered() > 0.01);
+      assertTrue(this.covered() < 0.3, "the buttons cover " + this.covered());
+      this.now += 4000L;
+      this.look();
+      assertEquals(0.0, this.covered());
+      assertTrue(this.phone.hover(210, 400), "the screen has to be drawn again");
+      this.look();
+      assertTrue(this.covered() > 0.01);
+      this.host.record(true);
+      this.now += 5000L;
+      this.look();
+      assertTrue(this.covered() > 0.0, "the way to stop a recording stays");
+   }
+
+   /** The part of the camera picture that has something over it. */
+   private double covered() {
+      int n = 0;
+      for (int y = 0; y < 960; y += 2) {
+         for (int x = 0; x < 540; x += 2) {
+            n += this.screen.getRGB(x, y) >>> 24 > 12 ? 1 : 0;
+         }
+      }
+
+      return n / (480.0 * 270.0);
+   }
+
+   /** Presses every key and clicks everywhere for minutes. Nothing may break, and the record is kept. */
+   @Test
+   void allGamesTakeAnything() {
+      Random random = new Random(12L);
+      for (String game : new String[]{"snake", "blocks", "bee", "slime", "mines", "breaker", "2048"}) {
+         this.phone.home();
+         this.look();
+         this.click("appgames");
+         this.click("game" + game);
+         this.click("play");
+         assertTrue(this.phone.plays(), game);
+         for (int i = 0; i < 2500; i++) {
+            Phone.Key k = Phone.Key.values()[random.nextInt(Phone.Key.values().length)];
+            this.phone.key(k);
+            if (random.nextBoolean()) {
+               this.phone.lift(k);
+            }
+
+            int x = random.nextInt(540);
+            int y = 150 + random.nextInt(740);
+            if (random.nextInt(4) == 0) {
+               this.phone.press(x, y);
+               this.phone.drag(x + random.nextInt(120) - 60, y + random.nextInt(120) - 60);
+               this.phone.release(x + random.nextInt(120) - 60, y + random.nextInt(120) - 60);
+            }
+
+            this.now += random.nextInt(60);
+            this.host.now = this.now;
+            if (i % 5 == 0) {
+               this.phone.paint(this.screen);
+            }
+         }
+
+         this.look();
+         this.look();
+         assertEquals(game, this.phone.where("play") == null && !this.phone.plays() ? "stuck" : game);
+      }
+
+      assertNotEquals("0", this.host.get("best2.blocks", "0"));
+      assertNotEquals("0", this.host.get("best2.2048", "0"));
+   }
+
+   @Test
+   void aGameStopsWhenThePhoneCloses() {
+      this.click("appgames");
+      this.click("gamesnake");
+      this.click("play");
+      assertTrue(this.phone.plays());
+      this.phone.close();
+      assertFalse(this.phone.plays());
+      this.phone.open();
+      this.look();
+      assertNotNull(this.phone.where("play"), "it waits for a click");
    }
 
    @Test
@@ -260,7 +406,7 @@ class PhoneTest {
             this.look();
          }
 
-         List<String> names = List.of("Bob", "Dina", "Cat", "Steve_2009", "Foxy", "Aziz_uz", "Builders", "AKHU SMP", "English", "O'zbekcha", "Castle", "C", "E", "Error", "fps", "Hi!", "I", "found", "Nice", "Where", "Overworld", "On my way", "Are you", "See you", "2048", "Headset");
+         List<String> names = List.of("Bob", "Dina", "Cat", "Steve_2009", "Foxy", "Aziz_uz", "Builders", "AKHU SMP", "English", "O'zbekcha", "Castle", "C", "E", "Error", "fps", "Hi!", "I", "Wow", "found", "Nice", "Where", "Overworld", "On my way", "Are you", "See you", "2048", "Headset");
          List<String> left = Ui.drawn.stream()
             .filter(t -> t.matches(".*[A-Za-z]{2,}.*") && !t.matches(".*[А-Яа-я].*"))
             .filter(t -> names.stream().noneMatch(t::contains))
@@ -402,7 +548,7 @@ class PhoneTest {
          }
       }
 
-      for (String page : List.of("make", "leave", "delnote", "key7", "timer", "play", "turnblock", "recent0", "setdark", "send", "again0", "filternight", "befriend", "yesp5", "setonlyfriends")) {
+      for (String page : List.of("make", "leave", "delnote", "key7", "timer", "play", "keepblock", "flagmode", "new2048", "gamebee", "recent0", "setdark", "send", "again0", "filternight", "befriend", "yesp5", "setonlyfriends")) {
          assertTrue(seen.contains(page), "never seen: " + page);
       }
    }

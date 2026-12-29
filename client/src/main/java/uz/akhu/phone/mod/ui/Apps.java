@@ -5,23 +5,15 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
-/** The screens of the small apps: recent calls, notes, the calculator and the games. */
+/** The screens of the small apps: recent calls, notes, the calculator and the clock. */
 final class Apps {
    private static final int NOTES = 20;
-   private static final long STEP = 140L;
    private static final Color NIGHT = new Color(1184790);
    private static final Color KEY = new Color(3356220);
    private static final Color ORANGE = new Color(16749066);
    private final Phone phone;
    private final Calc calc = new Calc();
-   private final Random random = new Random();
-   private Snake snake;
-   private boolean running;
-   private long stepped;
-   private Twenty twenty;
-   private Blocks blocks;
    private boolean timing;
    private long started;
    private long counted;
@@ -32,20 +24,13 @@ final class Apps {
       this.phone = phone;
    }
 
-   static boolean game(String page) {
-      return page.equals("snake") || page.equals("2048") || page.equals("blocks");
-   }
-
    void draw(Graphics2D g, String page) {
       switch (page) {
          case "calls" -> this.calls(g);
          case "notes" -> this.notes(g);
          case "note" -> this.note(g);
          case "calc" -> this.calc(g);
-         case "clock" -> this.clock(g);
-         case "blocks" -> this.blocks(g);
-         case "snake" -> this.snake(g);
-         default -> this.twenty(g);
+         default -> this.clock(g);
       }
    }
 
@@ -240,178 +225,6 @@ final class Apps {
       this.phone.bar(g, Color.WHITE);
    }
 
-   // ---- games
-
-   private int best(String game, int score) {
-      int best;
-      try {
-         best = Integer.parseInt(this.phone.host.get("best." + game, "0"));
-      } catch (NumberFormatException e) {
-         best = 0;
-      }
-
-      if (score > best) {
-         this.phone.host.set("best." + game, String.valueOf(score));
-      }
-
-      return Math.max(best, score);
-   }
-
-   /** Closing the phone stops the snake, so nobody loses while somebody attacks them. */
-   void pause() {
-      this.running = false;
-   }
-
-   private void snake(Graphics2D g) {
-      paper(g, NIGHT);
-      if (this.snake == null) {
-         this.snake = new Snake(this.random);
-      }
-
-      if (this.running) {
-         for (int i = 0; i < 3 && this.phone.now - this.stepped >= STEP; i++) {
-            this.stepped += STEP;
-            this.snake.step();
-         }
-
-         if (this.phone.now - this.stepped >= STEP) {
-            this.stepped = this.phone.now;
-         }
-
-         this.running = !this.snake.over();
-         this.phone.wake((int)Math.max(10L, STEP - this.phone.now + this.stepped));
-      }
-
-      double cell = 28.0;
-      double left = 18.0;
-      double top = 190.0;
-      Ui.fill(g, Ui.round(left - 4.0, top - 4.0, Snake.W * cell + 8.0, Snake.H * cell + 8.0, 14.0), new Color(2369842));
-      int food = this.snake.food();
-      Ui.fill(g, Ui.circle(left + (food % Snake.W + 0.5) * cell, top + (food / Snake.W + 0.5) * cell, 10.0), Ui.RED);
-
-      for (int p : this.snake.body()) {
-         Color c = p == this.snake.head() ? new Color(9043849) : Ui.GREEN;
-         Ui.fill(g, Ui.round(left + p % Snake.W * cell + 1.5, top + p / Snake.W * cell + 1.5, cell - 3.0, cell - 3.0, 8.0), c);
-      }
-
-      this.dark(g, "Snake");
-      this.score(g, this.snake.score(), this.best("snake", this.snake.over() ? this.snake.score() : 0));
-      if (!this.running) {
-         boolean over = this.snake.over();
-         this.board(g, over ? "Game over" : "Snake", over ? "Click to play again" : "Click to play", "Arrow keys, or drag with the mouse", () -> {
-            if (this.snake.over()) {
-               this.snake = new Snake(this.random);
-            }
-
-            this.running = true;
-            this.stepped = this.phone.now;
-         });
-      }
-   }
-
-   private void score(Graphics2D g, int score, int best) {
-      Ui.text(g, Words.of("Score %s", score), 24.0, 170.0, 1, 22.0, Color.WHITE, 0);
-      Ui.text(g, Words.of("Best %s", best), 516.0, 170.0, 1, 22.0, new Color(10000540), 2);
-   }
-
-   private void board(Graphics2D g, String a, String b, String c, Runnable act) {
-      this.phone.hot("play", 18.0, 190.0, 504.0, 700.0, () -> this.phone.click(act));
-      Ui.fill(g, Ui.round(80.0, 400.0, 380.0, 170.0, 30.0), new Color(0, 0, 0, 200));
-      Ui.text(g, Words.of(a), 270.0, 455.0, 2, 34.0, Color.WHITE, 1);
-      Ui.text(g, Words.of(b), 270.0, 500.0, 1, 23.0, Ui.GREEN, 1);
-      Ui.text(g, Ui.fit(Words.of(c), 0, 19.0, 360.0), 270.0, 538.0, 0, 19.0, new Color(12105916), 1);
-   }
-
-   private static Color tile(int value) {
-      int[] colours = new int[]{3816510, 5194603, 6968207, 13076548, 14379067, 15425855, 15882286, 13413416, 12556075, 11174955, 9727526, 7035902};
-      return new Color(value == 0 ? 2895667 : colours[Math.min(colours.length - 1, Integer.numberOfTrailingZeros(value))]);
-   }
-
-   private void twenty(Graphics2D g) {
-      paper(g, NIGHT);
-      if (this.twenty == null) {
-         this.twenty = new Twenty(this.random);
-      }
-
-      for (int y = 0; y < 4; y++) {
-         for (int x = 0; x < 4; x++) {
-            int value = this.twenty.at(x, y);
-            double cx = 18.0 + x * 128.0;
-            double cy = 240.0 + y * 128.0;
-            Ui.fill(g, Ui.round(cx, cy, 120.0, 120.0, 18.0), tile(value));
-            if (value > 0) {
-               String s = String.valueOf(value);
-               double size = s.length() < 3 ? 52.0 : (s.length() == 3 ? 42.0 : (s.length() == 4 ? 34.0 : 27.0));
-               Ui.text(g, s, cx + 60.0, cy + 60.0 + size * 0.36, 2, size, Color.WHITE, 1);
-            }
-         }
-      }
-
-      this.dark(g, "2048");
-      this.score(g, this.twenty.score(), this.best("2048", this.twenty.score()));
-      if (this.twenty.over()) {
-         this.board(g, "Game over", "Click to play again", "", () -> this.twenty = new Twenty(this.random));
-      } else {
-         Ui.text(g, Words.of("Arrow keys, or drag with the mouse"), 270.0, 800.0, 0, 20.0, new Color(10000540), 1);
-         this.pillButton(g, "new2048", "New game", 170.0, 826.0, 200.0, KEY, () -> {
-            if (this.phone.sure.equals("2048")) {
-               this.phone.sure = "";
-               this.twenty = new Twenty(this.random);
-            } else {
-               this.phone.sure = "2048";
-               this.phone.note("Click again to start a new game.");
-            }
-         });
-      }
-   }
-
-   private void blocks(Graphics2D g) {
-      paper(g, NIGHT);
-      if (this.blocks == null) {
-         this.blocks = new Blocks(this.random);
-      }
-
-      if (this.running) {
-         if (this.phone.now - this.stepped >= this.blocks.pace()) {
-            this.stepped = this.phone.now;
-            this.blocks.fall();
-         }
-
-         this.running = !this.blocks.over();
-         this.phone.wake((int)Math.max(10L, this.blocks.pace() - this.phone.now + this.stepped));
-      }
-
-      double cell = 39.0;
-      double left = 75.0;
-      double top = 190.0;
-      this.phone.hot("turnblock", left, top, Blocks.W * cell, Blocks.H * cell, this.blocks::turn);
-      Ui.fill(g, Ui.round(left - 4.0, top - 4.0, Blocks.W * cell + 8.0, Blocks.H * cell + 8.0, 12.0), new Color(2369842));
-      int[] colours = new int[]{0, 5230079, 16763215, 11893759, 16749066, 4886745, 16735840, 5232490};
-      for (int y = 0; y < Blocks.H; y++) {
-         for (int x = 0; x < Blocks.W; x++) {
-            int kind = this.blocks.at(x, y);
-            if (kind > 0) {
-               Color c = new Color(colours[kind]);
-               Ui.fill(g, Ui.round(left + x * cell + 1.5, top + y * cell + 1.5, cell - 3.0, cell - 3.0, 8.0), Ui.down(top + y * cell, Ui.mix(c, Color.WHITE, 0.18), top + y * cell + cell, c));
-            }
-         }
-      }
-
-      this.dark(g, "Blocks");
-      this.score(g, this.blocks.score(), this.best("blocks", this.blocks.over() ? this.blocks.score() : 0));
-      if (!this.running) {
-         boolean over = this.blocks.over();
-         this.board(g, over ? "Game over" : "Blocks", over ? "Click to play again" : "Click to play", "Arrow keys, or drag with the mouse", () -> {
-            if (this.blocks.over()) {
-               this.blocks = new Blocks(this.random);
-            }
-
-            this.running = true;
-            this.stepped = this.phone.now;
-         });
-      }
-   }
-
    // ---- clock
 
    /** Whether the timer has just run out. */
@@ -496,35 +309,6 @@ final class Apps {
       }
 
       this.dark(g, "Clock");
-   }
-
-   /** Arrow keys and drags. Returns whether this page wanted them. */
-   boolean steer(String page, int dx, int dy) {
-      if (page.equals("snake") && this.snake != null) {
-         if (this.running) {
-            this.snake.turn(dx, dy);
-         }
-
-         return true;
-      } else if (page.equals("blocks") && this.blocks != null) {
-         if (this.running) {
-            if (dx != 0) {
-               this.blocks.side(dx);
-            } else if (dy < 0) {
-               this.blocks.turn();
-            } else {
-               this.blocks.fall();
-               this.stepped = this.phone.now;
-            }
-         }
-
-         return true;
-      } else if (page.equals("2048") && this.twenty != null) {
-         this.twenty.move(dx, dy);
-         return true;
-      } else {
-         return false;
-      }
    }
 
    void type(String text) {

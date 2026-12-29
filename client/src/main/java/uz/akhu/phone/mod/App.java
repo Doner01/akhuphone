@@ -62,6 +62,7 @@ final class App implements Host {
    private volatile boolean shown;
    private double zoom = 1.0;
    private volatile boolean typing;
+   private volatile boolean plays;
    private volatile boolean ringing;
    private volatile boolean small;
    private boolean home;
@@ -187,6 +188,10 @@ final class App implements Host {
       return this.shown;
    }
 
+   boolean plays() {
+      return this.plays;
+   }
+
    boolean typing() {
       return this.typing;
    }
@@ -290,6 +295,7 @@ final class App implements Host {
          }
 
          this.typing = this.phone.typing();
+         this.plays = this.phone.plays();
          this.glass.banner(this.phone.banner());
       } finally {
          // One bad picture must not freeze the phone.

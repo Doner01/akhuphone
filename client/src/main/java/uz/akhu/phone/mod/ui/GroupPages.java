@@ -131,13 +131,28 @@ final class GroupPages {
          return;
       }
 
-      double y = 142.0 - this.phone.scroll;
+      Ui.fill(g, new Rectangle(0, 0, 540, 960), Ui.PAPER);
+      long here = group.members().stream().filter(Host.Person::online).count();
+      double y = this.phone.profiles.top(g, id, group.name(), Words.of("Members: %s", group.members().size()) + " · " + here + " " + Words.of("online"), false);
+      FriendPages.card(g, y, group.members().size() * 80 + 68.0);
+      this.phone.profiles.row(g, "addpeople", "plus", Ui.BLUE, "Add players", Ui.BLUE, y, true, () -> this.phone.go("addto", id, "push"));
+      y += 68.0;
       for (Host.Person p : group.members()) {
-         if (y > 40.0 && y < 800.0) {
-            this.row(g, p, p.id().equals(group.owner()) ? "owner" : (p.online() ? "online" : "offline"), y, null);
+         if (y > 20.0 && y < 960.0) {
+            Ui.face(g, this.phone.host.head(p.id()), p.name(), 40.0, y + 13.0, 54.0);
+            if (p.online()) {
+               Phone.online(g, 90.0, y + 62.0, Ui.CARD);
+            }
+
+            Ui.text(g, Ui.fit(p.name(), 2, 22.0, 310.0), 112.0, y + 36.0, 2, 22.0, Ui.INK, 0);
+            Ui.text(g, Words.of(p.id().equals(group.owner()) ? "owner" : (p.online() ? "online" : "offline")), 112.0, y + 61.0, 0, 18.5, Ui.GREY, 0);
+            if (!p.id().equals(group.members().getLast().id())) {
+               Ui.fill(g, new java.awt.geom.Rectangle2D.Double(112.0, y + 79.0, 404.0, 1.0), Ui.LINE);
+            }
+
             if (group.mine() && !p.id().equals(group.owner())) {
                boolean sure = this.phone.sure.equals(p.id());
-               this.phone.button(g, "out" + p.id(), "close", 490.0, y + 40.0, 20.0, sure ? Ui.RED : Ui.SOFT, sure ? Color.WHITE : Ui.GREY, () -> {
+               this.phone.button(g, "out" + p.id(), "close", 482.0, y + 40.0, 20.0, sure ? Ui.RED : Ui.SOFT, sure ? Color.WHITE : Ui.GREY, () -> {
                   if (sure) {
                      this.phone.sure = "";
                      this.phone.host.groupRemove(id, p.id());
@@ -152,20 +167,12 @@ final class GroupPages {
          y += 80.0;
       }
 
-      this.phone.lines(g, group.members().size() * 80 + 20, 134.0, 780.0);
-      this.phone.title(g, Ui.fit(group.name(), 2, 34.0, 440.0), Color.WHITE, Ui.INK);
-      Ui.fill(g, new Rectangle(0, 780, 540, 180), Color.WHITE);
-      this.wide(g, "addpeople", "Add players", 790.0, new Color(15660287), Ui.BLUE, () -> this.phone.go("addto", id, "push"));
-      boolean sure = this.phone.sure.equals("leave");
-      this.wide(g, "leave", sure ? "Click again to leave" : "Leave group", 856.0, sure ? Ui.RED : new Color(16773099), sure ? Color.WHITE : Ui.RED, () -> {
-         if (sure) {
-            this.phone.sure = "";
-            this.phone.host.groupLeave(id);
-         } else {
-            this.phone.sure = "leave";
-         }
-      });
-      this.phone.bar(g, Ui.INK);
+      y += 20.0;
+      FriendPages.card(g, y, 68.0);
+      this.phone.profiles.sure(g, "leave", "back", "Leave group", y, false, () -> this.phone.host.groupLeave(id));
+      y += 88.0;
+      this.phone.lines(g, y + this.phone.scroll + 60.0 - 134.0, 134.0, 960.0);
+      this.phone.profiles.bars(g);
    }
 
    private void add(Graphics2D g) {

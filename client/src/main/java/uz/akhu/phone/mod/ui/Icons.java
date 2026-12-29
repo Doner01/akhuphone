@@ -244,6 +244,17 @@ final class Icons {
             g.draw(Ui.circle(12.0, 12.0, 9.4));
             g.draw(open(12.0, 6.6, 12.0, 12.0, 16.0, 14.4));
             break;
+         case "games":
+            g.fill(Ui.round(1.5, 6.5, 21.0, 11.5, 5.7));
+            g.fill(Ui.circle(5.4, 15.6, 3.7));
+            g.fill(Ui.circle(18.6, 15.6, 3.7));
+            g.setComposite(java.awt.AlphaComposite.DstOut);
+            g.fill(Ui.round(4.8, 10.9, 5.8, 1.9, 0.6));
+            g.fill(Ui.round(6.75, 8.95, 1.9, 5.8, 0.6));
+            g.fill(Ui.circle(15.4, 13.2, 1.25));
+            g.fill(Ui.circle(18.2, 10.6, 1.25));
+            g.setComposite(java.awt.AlphaComposite.SrcOver);
+            break;
          case "bricks":
             g.fill(Ui.round(2.0, 13.0, 6.2, 6.2, 1.5));
             g.fill(Ui.round(8.9, 13.0, 6.2, 6.2, 1.5));

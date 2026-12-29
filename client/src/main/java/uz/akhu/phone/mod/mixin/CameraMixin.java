@@ -20,6 +20,16 @@ abstract class CameraMixin {
    }
 
    @Inject(
+      method = {"getMaxZoom"},
+      at = {@At("RETURN")}
+   )
+   private void akhuphone$wall(float far, CallbackInfoReturnable<Float> info) {
+      if (Selfie.now()) {
+         Selfie.near(info.getReturnValueF());
+      }
+   }
+
+   @Inject(
       method = {"calculateFov"},
       at = {@At("HEAD")},
       cancellable = true

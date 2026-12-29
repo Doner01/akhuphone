@@ -16,6 +16,10 @@ public interface Selfie {
       return Shots.angle();
    }
 
+   static void near(float far) {
+      Shots.near = far;
+   }
+
    static boolean now() {
       return Shots.selfie;
    }

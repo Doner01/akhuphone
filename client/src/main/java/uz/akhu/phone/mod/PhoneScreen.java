@@ -17,6 +17,13 @@ import uz.akhu.phone.mod.ui.Phone;
 
 final class PhoneScreen extends Screen {
    private static final int SCAN_R = 21;
+   private static final int SCAN_A = 4;
+   private static final int SCAN_D = 7;
+   private static final int SCAN_S = 22;
+   private static final int SCAN_W = 26;
+   private static final int SCAN_SPACE = 44;
+   private static final int SCAN_DOWN = 81;
+   private static final int SCAN_UP = 82;
    private static final int SCAN_V = 25;
    private static final int SCAN_ENTER = 40;
    private static final int SCAN_ESCAPE = 41;
@@ -294,6 +301,19 @@ final class PhoneScreen extends Screen {
       }
    }
 
+   /** The keys of a game: arrows, W A S D, Space and Enter. */
+   private static Phone.Key play(KeyEvent key) {
+      return switch (key.key()) {
+         case SCAN_RIGHT, SCAN_D -> Phone.Key.RIGHT;
+         case SCAN_LEFT, SCAN_A -> Phone.Key.LEFT;
+         case SCAN_DOWN, SCAN_S -> Phone.Key.DOWN;
+         case SCAN_UP, SCAN_W -> Phone.Key.UP;
+         case SCAN_SPACE -> Phone.Key.SPACE;
+         case SCAN_ENTER -> Phone.Key.ENTER;
+         default -> null;
+      };
+   }
+
    public boolean keyPressed(KeyEvent var1) {
       if (var1.key() == 43) {
          if (!this.tabDown) {
@@ -302,6 +322,10 @@ final class PhoneScreen extends Screen {
             this.sync();
          }
 
+         return true;
+      } else if (!this.walking() && this.app.plays() && play(var1) != null) {
+         Phone.Key steer = play(var1);
+         this.app.input(phone -> phone.key(steer));
          return true;
       } else if (this.movement(var1, true)) {
          return true;
@@ -326,6 +350,7 @@ final class PhoneScreen extends Screen {
                case 80 -> Phone.Key.LEFT;
                case 81 -> Phone.Key.DOWN;
                case 82 -> Phone.Key.UP;
+               case SCAN_SPACE -> Phone.Key.SPACE;
                default -> null;
             };
             if (var2 != null) {
@@ -345,6 +370,11 @@ final class PhoneScreen extends Screen {
          this.tabDown = false;
          return true;
       } else {
+         Phone.Key steer = play(var1);
+         if (steer != null) {
+            this.app.input(phone -> phone.lift(steer));
+         }
+
          return this.movement(var1, false);
       }
    }

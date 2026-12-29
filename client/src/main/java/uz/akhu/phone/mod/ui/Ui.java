@@ -51,6 +51,8 @@ final class Ui {
    static boolean block = false;
    private static final Font BLOCK = load("monocraft").deriveFont(100.0F);
    private static final double UNIT = BLOCK.createGlyphVector(FRC, "H").getVisualBounds().getHeight() / 7.0;
+   /** How far fat block letters are drawn twice. A whole pixel would fill the holes of 0, M and B. */
+   private static final double BOLD = 0.5;
    private static final Map<Integer, Ui.Letter> LETTERS = new HashMap<>();
    private static BufferedImage emoji;
    private static final Map<String, Integer> EMOJI = new HashMap<>();
@@ -134,7 +136,7 @@ final class Ui {
    }
 
    static double emojiWidth(double size) {
-      return size * 1.18;
+      return size * 1.26;
    }
 
    static void emoji(Graphics2D g, int cell, double x, double y, double size) {
@@ -242,11 +244,13 @@ final class Ui {
       g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
       g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      if (img.getWidth() * 960 == img.getHeight() * 540) {
-         // Every page is made for 540 x 960 and drawn as sharp as the picture is big.
-         g.scale(img.getWidth() / 540.0, img.getHeight() / 960.0);
-      }
+      return g;
+   }
 
+   /** For a whole screen: pages are made for 540 x 960 and drawn as sharp as the picture is big. */
+   static Graphics2D page(BufferedImage img) {
+      Graphics2D g = graphics(img);
+      g.scale(img.getWidth() / 540.0, img.getHeight() / 960.0);
       return g;
    }
 
@@ -324,7 +328,7 @@ final class Ui {
 
          String part = s.substring(seg[1], seg[2]);
          if (block) {
-            w += part.codePoints().mapToDouble(c -> letter(c).step + (weight == 2 ? 1 : 0)).sum() * unit(size);
+            w += part.codePoints().mapToDouble(c -> letter(c).step + (weight == 2 ? BOLD : 0.0)).sum() * unit(size);
          } else {
             Font f = font(weight, size);
             if (f.canDisplayUpTo(part) < 0) {
@@ -366,7 +370,9 @@ final class Ui {
          for (int[] seg : cached(s)) {
             String part = s.substring(seg[1], seg[2]);
             if (seg[0] == 1) {
-               emoji(g, EMOJI.get(plain(part)), at, y, size);
+               // In the middle of the capital letters, not above them.
+               double cap = block ? 7.0 * unit(size) : size * 0.727;
+               emoji(g, EMOJI.get(plain(part)), at + size * 0.07, y - cap / 2.0 + size * 0.47, size);
                at += emojiWidth(size);
             } else if (!part.isEmpty()) {
                g.setColor(c);
@@ -381,12 +387,12 @@ final class Ui {
                      if (l.shape != null) {
                         g.fill(t.createTransformedShape(l.shape));
                         if (weight == 2) {
-                           t.translate(1.0, 0.0);
+                           t.translate(BOLD, 0.0);
                            g.fill(t.createTransformedShape(l.shape));
                         }
                      }
 
-                     at += (l.step + (weight == 2 ? 1 : 0)) * p;
+                     at += (l.step + (weight == 2 ? BOLD : 0.0)) * p;
                   }
                } else {
                   for (Object[] r : runs(part, font(weight, size))) {

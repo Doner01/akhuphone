@@ -112,8 +112,15 @@ public final class Phone {
       "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto"
    );
    private final Apps apps = new Apps(this);
+   private final Games games = new Games(this);
+   /** Whether the mouse was pressed on a game and not on a button. */
+   private boolean onGame;
+   /** The buttons over a camera picture go away after this many milliseconds without the mouse. */
+   private static final long REST = 2600L;
+   private static final Color NONE = new Color(0, 0, 0, 0);
+   private long touched;
    final GroupPages groups = new GroupPages(this);
-   private final FriendPages profiles = new FriendPages(this);
+   final FriendPages profiles = new FriendPages(this);
    private final CameraTools tools = new CameraTools(this);
    private final java.util.Set<String> flat = new java.util.HashSet<>();
    private boolean lies;
@@ -154,7 +161,7 @@ public final class Phone {
       this.tools.stop();
       this.host.recordDrop();
       this.host.stopPlaying();
-      this.apps.pause();
+      this.games.pause();
       if (this.page.name.equals("note")) {
          this.apps.saveNote(this.page.arg);
       }
@@ -298,10 +305,17 @@ public final class Phone {
    /** Returns whether something looks different now. */
    public boolean hover(int x, int y) {
       String before = this.over;
+      boolean hidden = false;
+      if ((x != this.mx || y != this.my) && x >= 0) {
+         long time = clock.getAsLong();
+         hidden = time - this.touched >= REST;
+         this.touched = time;
+      }
+
       this.mx = x;
       this.my = y;
       this.over = this.at(x, y);
-      return !before.equals(this.over);
+      return hidden || !before.equals(this.over);
    }
 
    public void press(int x, int y) {
@@ -310,7 +324,10 @@ public final class Phone {
       this.pressX = x;
       this.pressY = this.dragY = y;
       this.dragging = false;
-      if (this.down.equals("volume")) {
+      this.onGame = this.down.isEmpty() && Games.is(this.view());
+      if (this.onGame) {
+         this.games.press(this.view(), x, y);
+      } else if (this.down.equals("volume")) {
          this.volume(x);
       }
    }
@@ -318,7 +335,11 @@ public final class Phone {
    public void drag(int x, int y) {
       this.mx = x;
       this.my = y;
-      if (this.down.equals("volume")) {
+      if (this.onGame) {
+         if (Games.is(this.view())) {
+            this.games.drag(this.view(), x, y);
+         }
+      } else if (this.down.equals("volume")) {
          this.volume(x);
       } else {
          if (!this.dragging && Math.abs(y - this.pressY) > 10) {
@@ -340,12 +361,11 @@ public final class Phone {
       this.hover(x, y);
       String was = this.down;
       this.down = "";
-      int dx = x - this.pressX;
-      int dy = y - this.pressY;
-      if (Apps.game(this.view()) && Math.max(Math.abs(dx), Math.abs(dy)) > 30) {
-         this.dragging = false;
-         boolean flat = Math.abs(dx) > Math.abs(dy);
-         this.apps.steer(this.view(), flat ? Integer.signum(dx) : 0, flat ? 0 : Integer.signum(dy));
+      if (this.onGame) {
+         this.onGame = false;
+         if (Games.is(this.view())) {
+            this.games.release(this.view(), x, y);
+         }
       } else if (this.dragging) {
          this.dragging = false;
          if (this.view().equals("lock") && this.pressY - y > 90) {
@@ -403,12 +423,8 @@ public final class Phone {
    public void key(Phone.Key k) {
       if (this.view().equals("calc")) {
          this.apps.calcKey(k);
-      } else if (Apps.game(this.view())) {
-         int dx = k == Phone.Key.RIGHT ? 1 : (k == Phone.Key.LEFT ? -1 : 0);
-         int dy = k == Phone.Key.DOWN ? 1 : (k == Phone.Key.UP ? -1 : 0);
-         if (dx != 0 || dy != 0) {
-            this.apps.steer(this.view(), dx, dy);
-         }
+      } else if (Games.is(this.view())) {
+         this.games.key(this.view(), k, true);
       } else if (this.typing()) {
          Phone.Field f = this.field();
          int n = f.s.length();
@@ -443,6 +459,29 @@ public final class Phone {
                f.caret = n;
          }
       }
+   }
+
+   /** A key is up again. Only games want to know. */
+   public void lift(Phone.Key k) {
+      this.games.key(this.view(), k, false);
+   }
+
+   /** Whether a game is on, so that the keys for walking steer it. */
+   public boolean plays() {
+      return !this.away && Games.is(this.view()) && this.games.plays();
+   }
+
+   /** Where the mouse is from left to right, or -1 when it is not on the phone. */
+   int mouse() {
+      return this.mx < 0 || this.my < 0 ? -1 : this.mx;
+   }
+
+   int[] pointer() {
+      return new int[]{this.mx, this.my};
+   }
+
+   void signs(Graphics2D g) {
+      this.signs(g, Color.WHITE);
    }
 
    public BufferedImage banner() {
@@ -582,7 +621,7 @@ public final class Phone {
          this.apps.saveNote(this.page.arg);
       }
 
-      this.apps.pause();
+      this.games.pause();
       this.tools.stop();
       this.host.recordDrop();
       this.host.stopPlaying();
@@ -608,11 +647,16 @@ public final class Phone {
          }
       }
 
+      if (Games.is(this.page.name)) {
+         this.games.enter();
+      }
+
       this.wraps.clear();
       if (this.page.name.equals("thread")) {
          this.host.open(this.page.arg);
       }
 
+      this.touched = clock.getAsLong();
       if (this.page.name.equals("camera")) {
          this.filming(true);
       }
@@ -757,7 +801,7 @@ public final class Phone {
    }
 
    private void compose(BufferedImage img, double t) {
-      Graphics2D g = Ui.graphics(img);
+      Graphics2D g = Ui.page(img);
       g.setComposite(AlphaComposite.Clear);
       g.fillRect(0, 0, 540, 960);
       g.setComposite(AlphaComposite.SrcOver);
@@ -828,7 +872,7 @@ public final class Phone {
    }
 
    private void page(BufferedImage img) {
-      Graphics2D g = Ui.graphics(img);
+      Graphics2D g = Ui.page(img);
       g.setComposite(AlphaComposite.Clear);
       g.fillRect(0, 0, 540, 960);
       g.setComposite(AlphaComposite.SrcOver);
@@ -861,8 +905,11 @@ public final class Phone {
          case "settings":
             this.settings(g);
             break;
-         case "calls", "notes", "note", "calc", "clock", "snake", "2048", "blocks":
+         case "calls", "notes", "note", "calc", "clock":
             this.apps.draw(g, var3);
+            break;
+         case "games", "snake", "2048", "blocks", "bee", "slime", "mines", "breaker":
+            this.games.draw(g, var3);
             break;
          case "clip":
             this.clip(g);
@@ -909,6 +956,10 @@ public final class Phone {
       return this.hits.stream().anyMatch(hit -> hit.id.equals(id)) ? new int[]{0, 0} : null;
    }
 
+   Rectangle2D area(String id) {
+      return this.hits.stream().filter(hit -> hit.id.equals(id)).findFirst().orElseThrow().area;
+   }
+
    private String at(int x, int y) {
       for (int i = this.hits.size() - 1; i >= 0; i--) {
          if (this.hits.get(i).area.contains(x, y)) {
@@ -948,7 +999,7 @@ public final class Phone {
       );
    }
 
-   private void status(Graphics2D g, Color ink) {
+   void status(Graphics2D g, Color ink) {
       if (Ui.tilt) {
          return;
       }
@@ -1010,7 +1061,7 @@ public final class Phone {
             this.soft = Walls.blur(plain);
             // As big as the screen, so drawing it is only copying.
             this.wall = screen();
-            Graphics2D big = Ui.graphics(this.wall);
+            Graphics2D big = Ui.page(this.wall);
             big.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             if (p != null) {
                big.drawImage(Ui.cover(p, this.wall.getWidth(), this.wall.getHeight()), 0, 0, 540, 960, null);
@@ -1040,7 +1091,7 @@ public final class Phone {
       if (!this.note.isEmpty() && age >= 0L && age <= 3500L) {
          double in = Math.min(1.0, Math.min(age / 180.0, (3500L - age) / 180.0));
          this.wait = Math.min(this.wait, in < 1.0 ? 16 : (int)(3320L - age) + 1);
-         Graphics2D g = Ui.graphics(img);
+         Graphics2D g = Ui.page(img);
          List<int[]> lines = Ui.wrap(this.note, 1, 22.0, 400.0);
          double h = lines.size() * 29 + 28;
          double w = 0.0;
@@ -1141,9 +1192,7 @@ public final class Phone {
       this.app(g, "brush", "Wallpaper", 3, 403.0, 11893759, 6962664, 0, () -> this.go("settings", "", "zoom"));
       this.app(g, "case", "Case", 0, 530.0, 15881307, 12391968, 0, () -> this.go("settings", "case", "zoom"));
       this.app(g, "bell", "Sound", 1, 530.0, 16765773, 15901463, 0, () -> this.go("settings", "sound", "zoom"));
-      this.app(g, "snake", "Snake", 2, 530.0, 5232490, 1732184, 0, () -> this.go("snake", "", "zoom"));
-      this.app(g, "tiles", "2048", 3, 530.0, 16036187, 14243607, 0, () -> this.go("2048", "", "zoom"));
-      this.app(g, "bricks", "Blocks", 0, 657.0, 5226751, 2714583, 0, () -> this.go("blocks", "", "zoom"));
+      this.app(g, "games", "Games", 2, 530.0, 0x8E7BFF, 0x4B35C9, 0, () -> this.go("games", "", "zoom"));
       this.glass(g, Ui.round(17.0, 809.0, 506.0, 125.0, 36.0), new Color(255, 255, 255, 84));
       this.app(g, "phone", "", 0, 871.0, green, low, 0, () -> this.go("calls", "", "zoom"));
       this.app(g, "gear", "", 1, 871.0, 8290700, 5658979, 0, () -> this.go("settings", "", "zoom"));
@@ -1379,7 +1428,7 @@ public final class Phone {
       this.foot(g, Color.WHITE);
    }
 
-   private void pin(String chat) {
+   void pin(String chat) {
       List<String> all = new ArrayList<>(List.of(this.host.get("pinned", "").split(",")));
       all.remove("");
       if (!all.remove(chat)) {
@@ -1625,18 +1674,18 @@ public final class Phone {
       }
 
       double x = cx - each * steps.length / 2.0;
-      Ui.fill(g, Ui.round(x - 4.0, y - 4.0, each * steps.length + 8.0, 46.0, 23.0), new Color(20, 20, 24, 170));
+      Ui.fill(g, Ui.round(x - 3.0, y - 3.0, each * steps.length + 6.0, 36.0, 18.0), new Color(20, 20, 24, 95));
 
       for (int i = 0; i < steps.length; i++) {
          double to = steps[i];
-         int h = this.hot("zoom" + i, x, y, each, 38.0, () -> this.click(() -> this.host.zoom(to)));
+         int h = this.hot("zoom" + i, x, y - 3.0, each, 36.0, () -> this.click(() -> this.host.zoom(to)));
          if (i == near || h > 0) {
-            Ui.fill(g, Ui.round(x, y, each, 38.0, 19.0), i == near ? Color.WHITE : new Color(255, 255, 255, 50));
+            Ui.fill(g, Ui.round(x, y, each, 30.0, 15.0), i == near ? Color.WHITE : new Color(255, 255, 255, 50));
          }
 
          double shown = i == near ? zoom : to;
          String label = Math.abs(shown - Math.rint(shown)) < 0.05 ? String.valueOf((int)Math.rint(shown)) : String.format(java.util.Locale.ROOT, "%.1f", shown);
-         Ui.text(g, each < 40.0 ? label : label + "×", x + each / 2.0, y + 26.0, 2, 17.0, i == near ? Ui.INK : Color.WHITE, 1);
+         Ui.text(g, each < 40.0 ? label : label + "×", x + each / 2.0, y + 20.5, 2, 15.0, i == near ? Ui.INK : Color.WHITE, 1);
          x += each;
       }
    }
@@ -1889,7 +1938,7 @@ public final class Phone {
       return p;
    }
 
-   private BufferedImage small(String photo, int w, int h) {
+   BufferedImage small(String photo, int w, int h) {
       String key = photo + w;
       BufferedImage s = this.small.get(key);
       if (s == null) {
@@ -2076,8 +2125,10 @@ public final class Phone {
 
    private void talking(Graphics2D g) {
       boolean own = this.host.cam() != Host.Cam.OFF;
+      double seen = this.call.camera() ? this.buttons() : 1.0;
       if (this.call.camera()) {
          this.videos.add(new Phone.Video(false, 0, 0, 540, 960, 0));
+         g.setComposite(AlphaComposite.SrcOver.derive((float)seen));
          this.shades(g);
       } else {
          this.dark(g);
@@ -2110,10 +2161,11 @@ public final class Phone {
          Composite old = g.getComposite();
          g.setComposite(AlphaComposite.Clear);
          g.fill(Ui.round(x, y, w, h, 7.0));
-         g.setComposite(old);
+         g.setComposite(AlphaComposite.SrcOver);
          g.setStroke(new BasicStroke(1.6F));
          g.setColor(new Color(255, 255, 255, 110));
          g.draw(Ui.round(x, y, w, h, 7.0));
+         g.setComposite(old);
          if (!this.away) {
             this.zoomChips(g, x + w / 2.0, y + h + 14.0, 32.0);
          }
@@ -2121,6 +2173,7 @@ public final class Phone {
 
       this.tools(g);
       this.bar(g, Color.WHITE);
+      g.setComposite(AlphaComposite.SrcOver);
    }
 
    private void tools(Graphics2D g) {
@@ -2176,85 +2229,68 @@ public final class Phone {
       this.label(g, label, x, 748.0);
    }
 
+   /** How well the buttons over a camera picture can be seen: they go away while the mouse rests. */
+   private double buttons() {
+      long quiet = this.now - this.touched;
+      if (quiet < REST) {
+         this.wake((int)(REST - quiet) + 1);
+         return 1.0;
+      } else if (quiet < REST + 300L) {
+         this.wake(16);
+         return 1.0 - (quiet - REST) / 300.0;
+      } else {
+         return 0.0;
+      }
+   }
+
    private void camera(Graphics2D g) {
       Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.BLACK);
-      int y = 0;
-      int h = 960;
       Host.Cam cam = this.host.cam();
       boolean sees = cam == Host.Cam.WEBCAM || this.host.inWorld();
+      boolean films = this.host.recording().equals("video");
+      double seen = sees && cam != Host.Cam.OFF ? this.buttons() : 1.0;
       if (!sees) {
          Ui.text(g, Ui.fit(Words.of("Join a world to use the camera."), 0, 22.0, 500.0), 270.0, 470.0, 0, 22.0, new Color(255, 255, 255, 200), 1);
       } else if (cam != Host.Cam.OFF) {
-         this.videos.add(new Phone.Video(true, 0, y, 540, h, 0));
+         this.videos.add(new Phone.Video(true, 0, 0, 540, 960, 0));
          g.setComposite(AlphaComposite.Clear);
-         g.fill(new Rectangle(0, y, 540, h));
+         g.fill(new Rectangle(0, 0, 540, 960));
          g.setComposite(AlphaComposite.SrcOver);
-         this.shades(g);
       }
 
+      this.tools.view(g);
+      Composite whole = g.getComposite();
+      g.setComposite(AlphaComposite.SrcOver.derive((float)seen));
+      Ui.fill(g, new Rectangle(0, 0, 540, 130), Ui.down(0.0, new Color(0, 0, 0, 110), 130.0, new Color(0, 0, 0, 0)));
+      Ui.fill(g, new Rectangle(0, 790, 540, 170), Ui.down(790.0, new Color(0, 0, 0, 0), 960.0, new Color(0, 0, 0, 130)));
       this.status(g, Color.WHITE);
-      this.button(g, "back", "close", 46.0, 96.0, 24.0, GLASS, Color.WHITE, this::back);
-      List<Host.Cam> modes = this.host.hasWebcam() ? List.of(Host.Cam.GAME, Host.Cam.SELFIE, Host.Cam.WEBCAM) : List.of(Host.Cam.GAME, Host.Cam.SELFIE);
-      double w = 142.0;
-      double x = (540.0 - w * modes.size()) / 2.0;
-      Ui.fill(g, Ui.round(x - 5.0, 742.0, w * modes.size() + 10.0, 58.0, 29.0), new Color(20, 20, 24, 170));
-
-      for (Host.Cam m : modes) {
-         int s = this.hot("mode" + m, x, 747.0, w, 48.0, () -> this.click(() -> this.host.cam(m)));
-         if (m == cam || s > 0) {
-            Ui.fill(g, Ui.round(x, 747.0, w, 48.0, 24.0), m == cam ? Color.WHITE : new Color(255, 255, 255, 50));
-         }
-
-         Ui.text(
-            g, Ui.tilt ? "" : Ui.fit(Words.of(m == Host.Cam.GAME ? "Game view" : (m == Host.Cam.SELFIE ? "Selfie" : "Webcam")), 0, 21.5, w - 12.0), x + w / 2.0, 778.0, 0, 21.5, m == cam ? Ui.INK : Color.WHITE, 1
-         );
-         x += w;
-      }
-
-      if (Ui.tilt) {
-         for (int i = 0; i < modes.size(); i++) {
-            Host.Cam m = modes.get(i);
-            double at = 270.0 + (i - (modes.size() - 1) / 2.0) * w;
-            Icons.draw(g, m == Host.Cam.GAME ? "camera" : (m == Host.Cam.SELFIE ? "person" : "video"), at, 771.0, 28.0, m == cam ? Ui.INK : Color.WHITE);
-         }
-      }
-
-      if (cam != Host.Cam.OFF) {
-         this.zoomChips(g, 270.0, 686.0, 64.0);
+      this.button(g, "back", "close", 40.0, 90.0, 20.0, NONE, Color.WHITE, this::back);
+      boolean filters = this.tools.draw(g);
+      if (cam != Host.Cam.OFF && !filters) {
+         this.zoomChips(g, 270.0, 782.0, 46.0);
       }
 
       List<String> all = this.host.gallery();
       BufferedImage last = all.isEmpty() ? null : this.small(all.getFirst(), 178, 178);
-      int s = this.hot("last", 52.0, 838.0, 64.0, 64.0, () -> this.click(() -> this.go("gallery", "", "push")));
+      int s = this.hot("last", 42.0, 846.0, 52.0, 52.0, () -> this.click(() -> this.go("gallery", "", "push")));
       if (last != null) {
          AffineTransform old = g.getTransform();
          if (Ui.tilt) {
-            g.rotate(Math.PI / 2.0, 84.0, 870.0);
+            g.rotate(Math.PI / 2.0, 68.0, 872.0);
          }
 
-         Ui.picture(g, last, 52.0, 838.0, 64.0, 64.0, 16.0);
+         Ui.picture(g, last, 42.0, 846.0, 52.0, 52.0, 14.0);
          g.setTransform(old);
       } else {
-         Ui.fill(g, Ui.round(52.0, 838.0, 64.0, 64.0, 16.0), new Color(2763312));
-         Icons.draw(g, "picture", 84.0, 870.0, 32.0, new Color(12105920));
+         Icons.draw(g, "picture", 68.0, 872.0, 32.0, Color.WHITE);
       }
 
       if (s > 0) {
-         Ui.fill(g, Ui.round(52.0, 838.0, 64.0, 64.0, 16.0), new Color(255, 255, 255, 50));
+         Ui.fill(g, Ui.round(42.0, 846.0, 52.0, 52.0, 14.0), new Color(255, 255, 255, 50));
       }
 
-      this.tools.draw(g);
-      boolean films = this.host.recording().equals("video");
-      if (films) {
-         if (this.host.recordFull()) {
-            this.endVideo();
-         }
-
-         Ui.fill(g, Ui.tilt ? Ui.round(249.0, 106.0, 42.0, 130.0, 21.0) : Ui.round(205.0, 150.0, 130.0, 42.0, 21.0), Ui.RED);
-         Ui.text(g, "● " + span(this.host.recorded()), 270.0, 178.0, 2, 20.0, Color.WHITE, 1);
-         this.wake(100);
-      } else {
-         this.button(g, "film", "dot", 366.0, 870.0, 24.0, GLASS, Ui.RED, () -> {
+      if (!films) {
+         this.button(g, "film", "dot", 368.0, 872.0, 20.0, NONE, Ui.RED, () -> {
             if (sees && cam != Host.Cam.OFF) {
                this.tools.stop();
                this.host.record(true);
@@ -2262,21 +2298,41 @@ public final class Phone {
          });
       }
 
-      s = this.hot("shoot", 225.0, 825.0, 90.0, 90.0, films ? this::endVideo : this.tools::shutter);
-      g.setStroke(new BasicStroke(5.0F));
-      g.setColor(Color.WHITE);
-      g.draw(Ui.circle(270.0, 870.0, 41.0));
+      this.button(g, "turn", "flip", 472.0, 872.0, 26.0, NONE, Color.WHITE, () -> {
+         Host.Cam to = cam == Host.Cam.GAME ? Host.Cam.SELFIE : (cam == Host.Cam.SELFIE && this.host.hasWebcam() ? Host.Cam.WEBCAM : Host.Cam.GAME);
+         this.host.cam(to);
+         if (to == Host.Cam.WEBCAM) {
+            this.note("Camera: webcam");
+         }
+      });
+      this.bar(g, Color.WHITE);
       if (films) {
-         Ui.fill(g, Ui.round(252.0, 852.0, 36.0, 36.0, 8.0), Ui.RED);
-      } else
-      Ui.fill(g, Ui.circle(270.0, 870.0, s == 2 ? 29.0 : (s == 1 ? 34.5 : 33.0)), s == 2 ? new Color(13684950) : Color.WHITE);
-      this.button(g, "turn", "flip", 456.0, 870.0, 32.0, GLASS, Color.WHITE, () -> this.host.cam(cam == Host.Cam.GAME ? Host.Cam.SELFIE : Host.Cam.GAME));
-      if (this.now - this.flash < 180L) {
-         Ui.fill(g, new Rectangle(0, y, 540, h), new Color(255, 255, 255, (int)(235.0 * (1.0 - (this.now - this.flash) / 180.0))));
-         this.wait = Math.min(this.wait, 16);
+         // While filming the time and the way to stop always stay.
+         g.setComposite(whole);
+         if (this.host.recordFull()) {
+            this.endVideo();
+         }
+
+         Ui.fill(g, Ui.tilt ? Ui.round(253.0, 68.0, 34.0, 104.0, 17.0) : Ui.round(218.0, 74.0, 104.0, 32.0, 16.0), Ui.RED);
+         Ui.text(g, "● " + span(this.host.recorded()), 270.0, Ui.tilt ? 126.0 : 96.0, 2, 17.0, Color.WHITE, 1);
+         this.wake(100);
       }
 
-      this.bar(g, Color.WHITE);
+      s = this.hot("shoot", 230.0, 832.0, 80.0, 80.0, films ? this::endVideo : this.tools::shutter);
+      g.setStroke(new BasicStroke(4.0F));
+      g.setColor(Color.WHITE);
+      g.draw(Ui.circle(270.0, 872.0, 35.0));
+      if (films) {
+         Ui.fill(g, Ui.round(256.0, 858.0, 28.0, 28.0, 7.0), Ui.RED);
+      } else {
+         Ui.fill(g, Ui.circle(270.0, 872.0, s == 2 ? 25.0 : (s == 1 ? 30.0 : 28.5)), s == 2 ? new Color(13684950) : Color.WHITE);
+      }
+
+      g.setComposite(whole);
+      if (this.now - this.flash < 180L) {
+         Ui.fill(g, new Rectangle(0, 0, 540, 960), new Color(255, 255, 255, (int)(235.0 * (1.0 - (this.now - this.flash) / 180.0))));
+         this.wait = Math.min(this.wait, 16);
+      }
    }
 
    private void gallery(Graphics2D g) {
@@ -2677,7 +2733,8 @@ public final class Phone {
       LEFT,
       RIGHT,
       HOME,
-      END;
+      END,
+      SPACE;
    }
 
    record Page(String name, String arg) {

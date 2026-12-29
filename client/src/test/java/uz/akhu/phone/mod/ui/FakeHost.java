@@ -63,6 +63,14 @@ class FakeHost implements Host {
    public List<Line> lines(String chat) {
       boolean group = chat.equals(GROUP);
       List<Line> all = new ArrayList<>();
+      if (chat.equals("p3")) {
+         all.add(new Line(this.born - 400000L, "Cat", false, "p", PHOTO));
+         all.add(new Line(this.born - 300000L, "Foxy", true, "t", "d\uD83D\uDE04\uD83D\uDE0A"));
+         all.add(new Line(this.born - 200000L, "Foxy", true, "p", PHOTO.replace('0', '1')));
+         all.add(new Line(this.born - 100000L, "Cat", false, "t", "Wow \uD83D\uDE0D so nice"));
+         return all;
+      }
+
       if (group) {
          all.add(new Line(this.born - 500000L, "Foxy", true, "s", "Foxy made the group"));
       }

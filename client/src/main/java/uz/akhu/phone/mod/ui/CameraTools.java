@@ -16,7 +16,7 @@ final class CameraTools {
       {"mono", "Black and white", 0xE8E8E8, 0x333333},
       {"night", "Night", 0x3C4470, 0xB8D8A0}
    };
-   private static final Color GLASS = new Color(20, 20, 24, 170);
+   private static final Color NONE = new Color(0, 0, 0, 0);
    private final Phone phone;
    private boolean open;
    private long shootAt;
@@ -51,29 +51,16 @@ final class CameraTools {
    }
 
    private void tool(Graphics2D g, String id, String icon, double x, boolean on, Runnable act) {
-      this.phone.button(g, id, icon, x, 96.0, 24.0, on ? Color.WHITE : GLASS, on ? Ui.INK : Color.WHITE, act);
+      this.phone.button(g, id, icon, x, 90.0, 19.0, on ? Color.WHITE : NONE, on ? Ui.INK : Color.WHITE, act);
    }
 
-   void draw(Graphics2D g) {
-      boolean grid = this.phone.host.get("grid", "off").equals("on");
-      if (grid) {
+   /** What belongs to the picture and stays when the buttons go: the grid and the seconds of the timer. */
+   void view(Graphics2D g) {
+      if (this.phone.host.get("grid", "off").equals("on")) {
          for (int i = 1; i < 3; i++) {
             Ui.fill(g, new Rectangle(540 * i / 3 - 1, 0, 2, 960), new Color(255, 255, 255, 90));
             Ui.fill(g, new Rectangle(0, 960 * i / 3 - 1, 540, 2), new Color(255, 255, 255, 90));
          }
-      }
-
-      int timer = this.timer();
-      this.tool(g, "timerset", "clock", 382.0, timer > 0, () -> this.phone.host.set("timer", timer == 0 ? "3" : (timer == 3 ? "10" : "0")));
-      if (timer > 0) {
-         Ui.text(g, String.valueOf(timer), 382.0, 142.0, 2, 19.0, Color.WHITE, 1);
-      }
-
-      this.tool(g, "rotate", "rotate", 326.0, this.phone.wide(), this.phone::rotate);
-      this.tool(g, "grid", "grid", 438.0, grid, () -> this.phone.host.set("grid", grid ? "off" : "on"));
-      this.tool(g, "filters", "magic", 494.0, this.open || !this.filter().equals("none"), () -> this.open = !this.open);
-      if (this.open) {
-         this.filters(g);
       }
 
       if (this.shootAt > 0L) {
@@ -89,20 +76,39 @@ final class CameraTools {
       }
    }
 
+   /** The buttons at the top. Returns whether the filters are open. */
+   boolean draw(Graphics2D g) {
+      boolean grid = this.phone.host.get("grid", "off").equals("on");
+      int timer = this.timer();
+      this.tool(g, "rotate", "rotate", 362.0, this.phone.wide(), this.phone::rotate);
+      this.tool(g, "timerset", "clock", 408.0, timer > 0, () -> this.phone.host.set("timer", timer == 0 ? "3" : (timer == 3 ? "10" : "0")));
+      if (timer > 0) {
+         Ui.text(g, String.valueOf(timer), 408.0, 127.0, 2, 16.0, Color.WHITE, 1);
+      }
+
+      this.tool(g, "grid", "grid", 454.0, grid, () -> this.phone.host.set("grid", grid ? "off" : "on"));
+      this.tool(g, "filters", "magic", 500.0, this.open || !this.filter().equals("none"), () -> this.open = !this.open);
+      if (this.open) {
+         this.filters(g);
+      }
+
+      return this.open;
+   }
+
    private void filters(Graphics2D g) {
-      Ui.fill(g, Ui.round(20.0, 566.0, 500.0, 104.0, 28.0), GLASS);
+      Ui.fill(g, Ui.round(98.0, 774.0, 344.0, 46.0, 23.0), new Color(20, 20, 24, 95));
       for (int i = 0; i < FILTERS.length; i++) {
          String name = (String)FILTERS[i][0];
-         double x = 60.0 + i * 70.0;
+         double x = 126.0 + i * 48.0;
          boolean on = name.equals(this.filter());
-         int s = this.phone.hot("filter" + name, x - 34.0, 570.0, 68.0, 66.0, () -> this.phone.click(() -> this.phone.host.set("filter", name)));
+         int s = this.phone.hot("filter" + name, x - 24.0, 774.0, 48.0, 46.0, () -> this.phone.click(() -> this.phone.host.set("filter", name)));
          if (on) {
-            Ui.fill(g, Ui.circle(x, 603.0, 28.0), Color.WHITE);
+            Ui.fill(g, Ui.circle(x, 797.0, 19.0), Color.WHITE);
          }
 
-         Ui.fill(g, Ui.circle(x, 603.0, s > 0 ? 25.0 : 23.5), Ui.down(580.0, new Color((Integer)FILTERS[i][2]), 626.0, new Color((Integer)FILTERS[i][3])));
+         Ui.fill(g, Ui.circle(x, 797.0, s > 0 ? 17.0 : 15.5), Ui.down(781.0, new Color((Integer)FILTERS[i][2]), 813.0, new Color((Integer)FILTERS[i][3])));
          if (on && !Ui.tilt) {
-            Ui.text(g, Words.of((String)FILTERS[i][1]), 270.0, 659.0, 1, 18.5, Color.WHITE, 1);
+            Ui.text(g, Words.of((String)FILTERS[i][1]), 270.0, 762.0, 1, 17.0, Color.WHITE, 1);
          }
       }
    }

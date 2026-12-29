@@ -33,10 +33,12 @@ final class Glass {
    private static final Glass.Pose AWAY = new Glass.Pose(0.42, 1.65, 0.88, -5.0, 25.0);
    private static final Glass.Pose CORNER = new Glass.Pose(0.1, 0.7, 0.5, 14.0, 6.0);
    /** While the player walks around with the phone open, it moves aside and leaves the view free. */
-   private static final Glass.Pose WALK = new Glass.Pose(0.76, 0.68, 0.74, -14.0, 9.0);
+   private static final Glass.Pose WALK = new Glass.Pose(0.83, 0.52, 0.72, -10.0, 6.0);
    private boolean moves;
    private double speed;
    private double step;
+   /** The free room around an open phone, as a part of the screen. */
+   private static final double EDGE = 0.015;
    private double aside;
    private boolean walking;
    /** Lying on its side the phone is as high as it was wide, so there is room to make it bigger. */
@@ -100,6 +102,53 @@ final class Glass {
       this.walking = walking;
    }
 
+   /** Moves an open phone back onto the screen, and makes it smaller where the window is too narrow for it. */
+   private Glass.Pose inside(Glass.Pose pose, double t) {
+      for (int i = 0; i < 3; i++) {
+         double[] edge = this.edges(pose);
+         double wide = (edge[2] - edge[0]) / (1.0 - 2.0 * EDGE);
+         double high = (edge[3] - edge[1]) / (1.0 - 2.0 * EDGE);
+         double much = Math.max(1.0, Math.max(wide, high));
+         double x = Math.max(0.0, EDGE - edge[0]) - Math.max(0.0, edge[2] - 1.0 + EDGE);
+         double y = Math.max(0.0, EDGE - edge[1]) - Math.max(0.0, edge[3] - 1.0 + EDGE);
+         if (much > 1.0) {
+            pose = pose.to(new Glass.Pose(0.5, 0.5, pose.size / much, pose.turn, pose.lean), t);
+         } else {
+            pose = new Glass.Pose(pose.x + x * t, pose.y + y * t, pose.size, pose.turn, pose.lean);
+         }
+      }
+
+      return pose;
+   }
+
+   /** Left, top, right and bottom of the case as parts of the screen. */
+   private double[] edges(Glass.Pose pose) {
+      Glass.Pose before = this.now;
+      this.now = pose;
+      double[] edge = new double[]{9.0, 9.0, -9.0, -9.0};
+      for (double[] corner : new double[][]{{0.0, 0.0}, {604.0, 0.0}, {0.0, 1024.0}, {604.0, 1024.0}}) {
+         for (double depth : new double[]{0.0, 45.0}) {
+            double[] at = this.project(corner[0], corner[1], depth);
+            edge[0] = Math.min(edge[0], at[0] / this.w);
+            edge[1] = Math.min(edge[1], at[1] / this.h);
+            edge[2] = Math.max(edge[2], at[0] / this.w);
+            edge[3] = Math.max(edge[3], at[1] / this.h);
+         }
+      }
+
+      this.now = before;
+      return edge;
+   }
+
+   /** Where the case would be in a window of this size, for tests. */
+   double[] place(int w, int h, boolean walks, boolean lies) {
+      this.w = w;
+      this.h = h;
+      this.roll = lies ? -Math.PI / 2.0 : 0.0;
+      Glass.Pose pose = walks ? WALK : OPEN;
+      return this.edges(this.inside(lies ? new Glass.Pose(pose.x, pose.y, pose.size * WIDE, pose.turn * 0.4, pose.lean * 0.5) : pose, 1.0));
+   }
+
    /** Breathing while standing, and a swing with every step. */
    private Glass.Pose sway(Glass.Pose pose, double seconds, long time) {
       this.step += seconds * 9.0 * Math.min(1.0, this.speed);
@@ -135,6 +184,10 @@ final class Glass {
       double r = this.rolled * this.rolled * (3.0 - 2.0 * this.rolled);
       this.roll = -Math.PI / 2.0 * r;
       this.now = new Glass.Pose(this.now.x, this.now.y, this.now.size * (1.0 + (WIDE - 1.0) * r), this.now.turn * (1.0 - 0.6 * r), this.now.lean * (1.0 - 0.5 * r));
+      if (open) {
+         this.now = this.inside(this.now, t);
+      }
+
       if (this.moves && open) {
          this.now = this.sway(this.now, step, time);
       }

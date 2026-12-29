@@ -465,6 +465,16 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
             case "shutter" -> SimpleSoundInstance.forUI(SoundEvents.SPYGLASS_USE, 1.4F);
             case "lock" -> SimpleSoundInstance.forUI(SoundEvents.COMPARATOR_CLICK, 1.6F);
             case "message" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.6F);
+            case "eat" -> SimpleSoundInstance.forUI(SoundEvents.ITEM_PICKUP, 1.2F, 0.35F);
+            case "point" -> SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.3F, 0.25F);
+            case "win" -> SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1.4F, 0.4F);
+            case "crash" -> SimpleSoundInstance.forUI(SoundEvents.GENERIC_EXPLODE.value(), 1.5F, 0.18F);
+            case "lose" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS.value(), 0.7F, 0.6F);
+            case "hop" -> SimpleSoundInstance.forUI(SoundEvents.SLIME_JUMP_SMALL, 1.3F, 0.3F);
+            case "spring" -> SimpleSoundInstance.forUI(SoundEvents.SLIME_JUMP, 1.7F, 0.5F);
+            case "break" -> SimpleSoundInstance.forUI(SoundEvents.STONE_BREAK, 1.5F, 0.4F);
+            case "land" -> SimpleSoundInstance.forUI(SoundEvents.STONE_PLACE, 1.4F, 0.35F);
+            case "flap" -> SimpleSoundInstance.forUI(SoundEvents.PHANTOM_FLAP, 1.9F, 0.3F);
             default -> SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.4F);
          });
       });

@@ -27,6 +27,8 @@ final class Shots {
    /** True while that picture looks at the player. */
    static boolean selfie;
    private static float angle = 60.0F;
+   /** How far the selfie camera could go from the player last time. A wall behind it makes this short. */
+   static float near = Selfie.FAR;
    private final Minecraft game;
    private final BiConsumer<Host.Cam, BufferedImage> film;
    private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
@@ -61,6 +63,11 @@ final class Shots {
    /** The angle of the extra picture. Half the zoom shows twice as much. */
    static float angle() {
       return angle;
+   }
+
+   /** The angle that still shows the whole head and shoulders from this near. */
+   static float tight(double near) {
+      return (float)Math.min(125.0, Math.toDegrees(2.0 * Math.atan(0.62 / Math.max(0.1, near - 0.25))));
    }
 
    static double wide(double angle, double zoom) {
@@ -122,6 +129,9 @@ final class Shots {
          extra = true;
          selfie = this.cam == Host.Cam.SELFIE;
          angle = (float)wide(selfie ? Selfie.ANGLE : this.game.options.fov().get(), Math.min(1.0, this.zoom));
+         if (selfie) {
+            angle = Math.max(angle, tight(near));
+         }
 
          try {
             ((Selfie)this.game.gameRenderer).akhuphone$selfie(time);
