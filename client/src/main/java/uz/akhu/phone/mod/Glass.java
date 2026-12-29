@@ -32,6 +32,8 @@ final class Glass {
    private static final Glass.Pose OPEN = new Glass.Pose(0.42, 0.52, 0.88, -5.0, 10.0);
    private static final Glass.Pose AWAY = new Glass.Pose(0.42, 1.65, 0.88, -5.0, 25.0);
    private static final Glass.Pose CORNER = new Glass.Pose(0.1, 0.7, 0.5, 14.0, 6.0);
+   /** The same on the other side, where it does not cover the chat. */
+   private static final Glass.Pose CORNER_RIGHT = new Glass.Pose(1.0 - CORNER.x, CORNER.y, CORNER.size, -CORNER.turn, CORNER.lean);
    /** While the player walks around with the phone open, it moves aside and leaves the view free. */
    private static final Glass.Pose WALK = new Glass.Pose(0.83, 0.52, 0.72, -10.0, 6.0);
    private boolean moves;
@@ -149,6 +151,14 @@ final class Glass {
       return this.edges(this.inside(lies ? new Glass.Pose(pose.x, pose.y, pose.size * WIDE, pose.turn * 0.4, pose.lean * 0.5) : pose, 1.0));
    }
 
+   /** Where the small phone of a call would be in a window of this size, for tests. */
+   double[] small(int w, int h, boolean right) {
+      this.w = w;
+      this.h = h;
+      this.roll = 0.0;
+      return this.edges(this.inside(right ? CORNER_RIGHT : CORNER, 1.0));
+   }
+
    /** Breathing while standing, and a swing with every step. */
    private Glass.Pose sway(Glass.Pose pose, double seconds, long time) {
       this.step += seconds * 9.0 * Math.min(1.0, this.speed);
@@ -166,14 +176,14 @@ final class Glass {
       this.banner.put(image, false);
    }
 
-   void draw(GuiGraphicsExtractor g, boolean open, boolean corner) {
+   void draw(GuiGraphicsExtractor g, boolean open, boolean corner, boolean right) {
       long time = System.nanoTime();
       double step = Math.min(0.1, (time - this.last) / 1.0E9);
       this.last = time;
       this.w = g.guiWidth();
       this.h = g.guiHeight();
       this.shown = Math.clamp(this.shown + (open ? step : -step) / 0.2, 0.0, 1.0);
-      Glass.Pose aim = corner ? CORNER : AWAY;
+      Glass.Pose aim = corner ? this.inside(right ? CORNER_RIGHT : CORNER, 1.0) : AWAY;
       this.rest = this.rest.to(aim, Math.min(1.0, step * 12.0));
       double t = 1.0 - (1.0 - this.shown) * (1.0 - this.shown) * (1.0 - this.shown);
       this.aside = Math.clamp(this.aside + (this.walking ? step : -step) / 0.25, 0.0, 1.0);

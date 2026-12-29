@@ -103,6 +103,8 @@ final class Words {
       {"Old photo", "Eski rasm", "Старое фото"},
       {"Other players appear here.", "Boshqa o'yinchilar shu yerda chiqadi.", "Здесь появятся другие игроки."},
       {"People", "Odamlar", "Люди"},
+      {"Small phone on the right", "Kichik telefon o'ngda", "Маленький телефон справа"},
+      {"So it does not cover the chat", "Chatni to'sib qo'ymaydi", "Чтобы не закрывал чат"},
       {"Phone sounds", "Telefon tovushlari", "Звуки телефона"},
       {"Photo sent to %s", "Rasm yuborildi: %s", "Фото отправлено: %s"},
       {"Photo", "Rasm", "Фото"},

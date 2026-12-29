@@ -21,6 +21,21 @@ class GlassTest {
       }
    }
 
+   /** The small phone of a call covered the chat, which is at the bottom left. */
+   @Test
+   void theSmallPhoneCanLeaveTheChatFree() {
+      Glass glass = new Glass(new Film(data -> {}));
+      for (int[] window : new int[][]{{960, 540}, {640, 360}, {523, 292}, {427, 240}, {840, 360}, {640, 480}, {480, 480}, {400, 700}}) {
+         double[] left = glass.small(window[0], window[1], false);
+         double[] right = glass.small(window[0], window[1], true);
+         String where = window[0] + "x" + window[1] + " " + java.util.Arrays.toString(left) + " " + java.util.Arrays.toString(right);
+         assertTrue(left[0] >= 0.0 && right[2] <= 1.0 && left[3] <= 1.0 && right[3] <= 1.0, where);
+         assertTrue(right[0] > left[0], where);
+         assertTrue(window[0] <= window[1] || left[2] < 0.4 && right[0] > 0.6, where);
+         assertEquals(left[0], 1.0 - right[2], 0.01, where);
+      }
+   }
+
    @Test
    void theCrosshairStaysFreeWhileWalking() {
       double[] edge = new Glass(new Film(data -> {})).place(960, 540, true, false);

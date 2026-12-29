@@ -2602,9 +2602,11 @@ public final class Phone {
       g.draw(knob);
       Ui.text(g, vol + "%", 500.0, y + 219.0, 1, 19.0, Ui.GREY, 2);
       y += 286.0;
-      y = this.card(g, "Calls", y, 84.0);
+      y = this.card(g, "Calls", y, 168.0);
       this.toggle(g, "Game sounds in calls", "Hear what happens around your friend", "callsounds", "on", y);
-      y += 114.0;
+      Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 83.0, 464.0, 1.0), Ui.LINE);
+      this.toggle(g, "Small phone on the right", "So it does not cover the chat", "side", "off", y + 84.0);
+      y += 198.0;
       y = this.card(g, "Look", y, 84.0);
       this.toggle(g, "Dark mode", "Easier on the eyes at night", "dark", "off", y);
       y += 114.0;

@@ -32,6 +32,8 @@ Press **K** to open the phone. K also answers a call that is ringing. The key ca
 | R | Turn the phone on its side: in the camera, in photos and videos, in calls |
 | Arrow keys | Games |
 
+During a call you can close the phone and it stays small on the left. Press **J** to move it to the right, away from the chat, and J again to move it back. The same switch is in Settings > Calls. This key can be changed too.
+
 The camera has the game view, a selfie view and a webcam, zoom from 0.5 to 4, six filters, a timer, a grid, and video up to 15 seconds. Filters are used in video calls too. Photos can be saved to the screenshots folder.
 
 In People, click a name to write. Click the name at the top of a chat for the profile: friend request, call, block.

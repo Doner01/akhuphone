@@ -1,5 +1,6 @@
 {
   "key.category.akhuphone.keys": "Akhu Phone",
   "key.akhuphone.phone": "Open the phone",
+  "key.akhuphone.side": "Move the phone to the other side in a call",
   "akhuphone.same_key": "AKHU Phone: the key %s is used by \"%s\" too. Give the phone another key in Options > Controls > Key Binds, or open it with /phone."
 }

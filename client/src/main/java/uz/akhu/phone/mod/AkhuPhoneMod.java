@@ -75,6 +75,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private String cameraName = "";
    private String micName = "";
    private KeyMapping key;
+   private KeyMapping side;
    private Webcam webcam;
    private Shots shots;
    private Voice voice;
@@ -216,6 +217,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       });
       Category keys = Category.register(Identifier.fromNamespaceAndPath("akhuphone", "keys"));
       this.key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.akhuphone.phone", 14, keys));
+      this.side = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.akhuphone.side", 13, keys));
       ClientTickEvents.END_CLIENT_TICK.register((EndTick)client -> this.tick());
       ScreenEvents.AFTER_INIT
          .register(
@@ -269,6 +271,12 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
             this.open();
          } else {
             this.sameKey();
+         }
+      }
+
+      while (this.side.consumeClick()) {
+         if (this.app.small()) {
+            this.app.run(() -> this.app.set("side", this.app.get("side", "off").equals("on") ? "off" : "on"));
          }
       }
 
@@ -594,7 +602,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    public static void drawSign(GuiGraphicsExtractor g) {
       if (mod != null && mod.app != null) {
          mod.sway();
-         mod.glass.draw(g, mod.app.shown(), mod.app.small());
+         mod.glass.draw(g, mod.app.shown(), mod.app.small(), mod.app.get("side", "off").equals("on"));
          mod.glass
             .marks(g, mod.webcam.on() || mod.webcam.open(), mod.voice.open() && !mod.app.shown(), mod.webcam.preview(), mod.app.shown() || mod.app.small());
       }
