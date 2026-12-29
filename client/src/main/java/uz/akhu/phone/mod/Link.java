@@ -81,7 +81,9 @@ final class Link {
       } else if (!this.busy && (away || this.watched || this.waitingText != null) && now >= this.next) {
          this.busy = true;
          Link.Ask ask = new Link.Ask(
-            this.open, this.lines.isEmpty() ? 0L : this.lines.getLast().time(), this.watched && this.open == null, this.waitingTo, this.waitingText
+            // A timestamp-only delta cannot report deletions or a lost group membership.
+            // Ask for the retained chat snapshot; this also works with older plugins.
+            this.open, 0L, this.watched && this.open == null, this.waitingTo, this.waitingText
          );
          this.writing = this.waitingText != null;
          this.waitingTo = null;
@@ -179,13 +181,12 @@ final class Link {
             this.people = answer.people;
          }
 
-         if (this.open != null && this.open.equals(answer.open) && answer.lines != null) {
+         if (this.open != null && this.open.equals(answer.open)) {
             this.loaded = true;
-
-            for (Host.Line line : answer.lines) {
-               if (this.lines.isEmpty() || line.time() > this.lines.getLast().time()) {
-                  this.lines.add(line);
-               }
+            this.lines.clear();
+            // A missing snapshot means this chat is no longer accessible (e.g. removed from a group).
+            if (answer.lines != null) {
+               this.lines.addAll(answer.lines);
             }
          }
 

@@ -8,6 +8,7 @@ base {
 
 repositories {
     mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
 }
 
 dependencies {
@@ -23,6 +24,9 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation project(':server')
+    testImplementation 'io.papermc.paper:paper-api:26.3.build.+'
+    testImplementation 'org.mockito:mockito-core:5.20.0'
 }
 
 java {
@@ -47,6 +51,8 @@ tasks.withType(JavaCompile).configureEach {
 
 test {
     useJUnitPlatform()
+    // Two complete phone renderers plus Paper/Mockito share this JVM in integration tests.
+    maxHeapSize = '1g'
 }
 
 // Starts the real game with nothing but the finished mod: ./gradlew :client:playFinished

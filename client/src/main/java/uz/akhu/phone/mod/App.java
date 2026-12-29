@@ -1347,7 +1347,7 @@ final class App implements Host {
          this.film(video ? Host.Cam.SELFIE : Host.Cam.OFF);
          this.ask("call", with("to", id, "video", video), a -> this.thread.schedule(() -> this.safe(() -> {
             // The other one is offline or busy: do not keep filming for nothing.
-            if (video && this.call == null && this.cam == Host.Cam.SELFIE) {
+            if (video && (this.call == null || this.call.state().equals("ended")) && this.cam == Host.Cam.SELFIE) {
                this.film(Host.Cam.OFF);
                this.changed();
             }
