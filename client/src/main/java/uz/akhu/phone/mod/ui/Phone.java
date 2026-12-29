@@ -98,6 +98,9 @@ public final class Phone {
    private String bannerKey = "";
    private BufferedImage banner;
    private static final double FONT = 23.5;
+   /** The server cuts longer messages. */
+   static final int LONGEST = 200;
+   private static final int WARN = 160;
    private static final double STEP = 25.0;
    private static final double PAD = 7.0;
 
@@ -116,6 +119,7 @@ public final class Phone {
 
       this.aside = this.away = false;
       this.filming(this.page.name.equals("camera"));
+      this.again();
    }
 
    public void close() {
@@ -125,6 +129,34 @@ public final class Phone {
       this.hover(-1, -1);
       this.down = "";
       this.filming(false);
+   }
+
+   /** Asks for the open chat once more: the connection may be a new one, or messages came while the phone was away. */
+   public void again() {
+      if (!this.away && this.page.name.equals("thread")) {
+         this.host.open(this.page.arg);
+      }
+   }
+
+   /** The chat on the screen right now, or null. */
+   public String reading() {
+      return !this.away && this.view().equals("thread") ? this.page.arg : null;
+   }
+
+   /** Puts a text that could not be sent back into its field, before anything typed since. */
+   public void restore(String chat, String text) {
+      Phone.Field f = this.fields.computeIfAbsent("thread" + chat, k -> new Phone.Field());
+      String back = f.s.isEmpty() ? text : text + " ";
+      f.s.insert(0, back);
+      f.caret += back.length();
+   }
+
+   private int room() {
+      return this.page.name.equals("thread") ? LONGEST : 500;
+   }
+
+   private static int letters(CharSequence s) {
+      return Character.codePointCount(s, 0, s.length());
    }
 
    public List<Phone.Video> video() {
@@ -226,7 +258,7 @@ public final class Phone {
                c = 32;
             }
 
-            if (!Character.isISOControl(c) && f.s.length() < 500) {
+            if (!Character.isISOControl(c) && letters(f.s) < this.room()) {
                f.s.insert(f.caret, Character.toString(c));
                f.caret = f.caret + Character.charCount(c);
             }
@@ -450,9 +482,9 @@ public final class Phone {
 
    private int level() {
       try {
-         return Math.clamp((long)Integer.parseInt(this.host.get("volume", "80")), 0, 100);
+         return Math.clamp((long)Integer.parseInt(this.host.get("volume", "100")), 0, 100);
       } catch (NumberFormatException var2) {
-         return 80;
+         return 100;
       }
    }
 
@@ -463,7 +495,9 @@ public final class Phone {
    private void send() {
       Phone.Field f = this.field();
       String s = f.s.toString().strip();
-      if (!s.isEmpty()) {
+      if (letters(s) > LONGEST) {
+         this.note("Too long. " + LONGEST + " letters at most.");
+      } else if (!s.isEmpty()) {
          this.host.send(this.page.arg, s);
          this.host.sound("send");
          f.s.setLength(0);
@@ -1165,6 +1199,11 @@ public final class Phone {
 
       if (this.focus) {
          this.wait = Math.min(this.wait, (int)(530L - this.now % 530L));
+      }
+
+      int count = letters(s);
+      if (count >= WARN) {
+         Ui.text(g, count + "/" + LONGEST, 474.0, fy + 26.0, 1, 16.0, count >= LONGEST ? Ui.RED : Ui.GREY, 1);
       }
 
       this.button(g, "pic", "picture", 451.0, mid, 19.0, none, new Color(3947588), () -> this.go("gallery", id, "push"));

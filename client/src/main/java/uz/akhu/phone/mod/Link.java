@@ -29,6 +29,7 @@ import uz.akhu.phone.mod.ui.Host;
 final class Link {
    static final String ALL = "00000000-0000-0000-0000-000000000000";
    private static final int EVERY = 3000;
+   private static final int RESTING = 10000;
    private static final int SLOWEST = 60000;
    private static final int BIGGEST = 524288;
    private static final Gson GSON = new Gson();
@@ -59,7 +60,7 @@ final class Link {
    private List<Host.Person> people = List.of();
    private final List<Host.Line> lines = new ArrayList<>();
    private String problem = "";
-   private String returned;
+   private String[] returned;
 
    Link(URI address, Executor game, Link.News news) {
       this.address = address;
@@ -162,15 +163,15 @@ final class Link {
          this.pause = Math.min(60000, this.pause * 2);
          this.next = now + this.pause;
          if (ask.text != null) {
-            this.returned = ask.text;
+            this.returned = new String[]{ask.to, ask.text};
             this.problem = "Maybe not sent. Look at the chat before you send it again.";
          }
       } else {
          this.pause = 3000;
-         this.next = this.waitingText == null && (!this.watched || Objects.equals(ask.open, this.open)) ? now + 3000L : 0L;
+         this.next = this.waitingText == null && (!this.watched || Objects.equals(ask.open, this.open)) ? now + (this.watched ? EVERY : RESTING) : 0L;
          this.problem = answer.error == null ? "" : answer.error;
          if (answer.error != null && ask.text != null) {
-            this.returned = ask.text;
+            this.returned = new String[]{ask.to, ask.text};
          }
 
          this.chats = answer.chats;
@@ -202,13 +203,13 @@ final class Link {
          boolean group = chat.id().equals("00000000-0000-0000-0000-000000000000");
          if (this.first) {
             unread += group ? 0 : chat.unread();
-         } else if (fresh && away && !answer.quiet && !chat.id().equals(this.open) && (!group || now - this.groupNews > 60000L)) {
+         } else if (fresh && away && !chat.id().equals(this.open) && (!group || now - this.groupNews > 60000L)) {
             this.groupNews = group ? now : this.groupNews;
             this.news.tell(chat.id(), chat.name(), chat.last());
          }
       }
 
-      if (this.first && unread > 0 && away && !answer.quiet) {
+      if (this.first && unread > 0 && away) {
          this.news.tell(null, "Akhu Phone", "New messages: " + unread);
       }
 
@@ -242,8 +243,17 @@ final class Link {
       return this.waitingText != null || this.writing;
    }
 
-   String returned() {
-      String text = this.returned;
+   /** Takes back a message that is not on its way yet, as {chat, text}, or null. */
+   String[] unsent() {
+      String[] text = this.waitingText == null ? null : new String[]{this.waitingTo, this.waitingText};
+      this.waitingTo = null;
+      this.waitingText = null;
+      return text;
+   }
+
+   /** A message that did not arrive, as {chat, text}, or null. */
+   String[] returned() {
+      String[] text = this.returned;
       this.returned = null;
       return text;
    }

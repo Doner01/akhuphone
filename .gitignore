@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+build/
+# Mod test runs
+run/
+# Editors
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+# System
+.DS_Store
+Thumbs.db

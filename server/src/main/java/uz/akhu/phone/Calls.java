@@ -32,6 +32,8 @@ final class Calls {
       if (!var1.getUniqueId().equals(var2) && !this.calls.containsKey(var1.getUniqueId())) {
          if (var4 == null || !this.plugin.ready(var4) || !var1.canSee(var4)) {
             this.plugin.note(var1, var5 + " is not online.");
+         } else if (this.plugin.refusal(var1.getUniqueId(), var2) != null) {
+            this.plugin.note(var1, this.plugin.refusal(var1.getUniqueId(), var2));
          } else if (this.calls.containsKey(var2)) {
             this.plugin.note(var1, var5 + " is in another call.");
          } else if (this.plugin.has(var4) == null && !this.plugin.app().has(var2)) {
@@ -87,9 +89,15 @@ final class Calls {
          }
 
          boolean var9 = this.plugin.store().unread(var3.called.id, var3.caller.id) > 0;
-         this.plugin.store().add(var3.called.id, var3.caller.id, 'c', var3.on() ? "Call " + var3.time() : "Missed call");
-         if (var3.on() && !var9) {
+         boolean declined = !var3.on() && var2.equals("Declined");
+         Store.Message line = this.plugin.store().add(var3.called.id, var3.caller.id, 'c', var3.on() ? "Call " + var3.time() : (declined ? "Declined call" : "Missed call"));
+         if ((var3.on() || declined) && !var9) {
             this.plugin.store().seen(var3.called.id, var3.caller.id);
+         }
+
+         Player called = Bukkit.getPlayer(var3.called.id);
+         if (!var3.on() && !declined && called != null && this.plugin.isEnabled()) {
+            this.plugin.app().message(called, var3.caller.id, line);
          }
       }
    }
@@ -105,6 +113,11 @@ final class Calls {
    }
 
    private void hear(Calls.Call var1) {
+      // Until the call is answered nobody's microphone may open, even when somebody presses mute.
+      if (!var1.on()) {
+         return;
+      }
+
       for (Calls.Side var5 : new Calls.Side[]{var1.caller, var1.called}) {
          if (var5.muted) {
             this.hearing.remove(var5.id);

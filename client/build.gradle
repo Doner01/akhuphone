@@ -2,14 +2,12 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.20.2'
 }
 
-version = '1.2.0'
-group = 'uz.akhu.phone'
-
 base {
     archivesName = 'AkhuPhone-mod'
 }
 
 repositories {
+    mavenCentral()
 }
 
 dependencies {
@@ -17,6 +15,9 @@ dependencies {
     implementation 'net.fabricmc:fabric-loader:0.20.1'
     implementation 'net.fabricmc.fabric-api:fabric-api:0.170.0+26.3'
     implementation files('libs/concentus-1.0.2.jar')
+    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 java {
@@ -26,6 +27,8 @@ java {
 }
 
 processResources {
+    // fabric.mod.json lists the voice codec as a jar inside the mod
+    from('libs') { into 'META-INF/jars' }
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') {
         expand 'version': project.version
@@ -35,4 +38,8 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
     it.options.encoding = 'UTF-8'
     it.options.release = 25
+}
+
+test {
+    useJUnitPlatform()
 }

@@ -233,6 +233,7 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("me", var4.toString());
             var6.addProperty("name", var1.getName());
             var6.addProperty("quiet", var5.person(var4).quiet);
+            var6.addProperty("seen", true);
             break;
          case "chats":
             var6.add("chats", GSON.toJsonTree(this.plugin.relay().chats(var4)));
@@ -254,13 +255,19 @@ final class AppChannel implements PluginMessageListener {
                var6.getAsJsonArray("lines").remove(0);
             }
             break;
+         case "seen":
+            var5.seen(var4, this.known(var4, var3, "chat"));
+            break;
          case "send":
             UUID var17 = this.known(var4, var3, "to");
             if (this.plugin.phone(var4).tooFast()) {
                return error("Slow down a little.");
             }
 
-            this.plugin.send(var4, var1.getName(), var17, 't', var3.get("text").getAsString());
+            String notSent = this.plugin.send(var4, var1.getName(), var17, 't', var3.get("text").getAsString());
+            if (notSent != null) {
+               return error(notSent);
+            }
             break;
          case "photo":
             UUID var16 = this.known(var4, var3, "to");
@@ -273,7 +280,10 @@ final class AppChannel implements PluginMessageListener {
                return error("Slow down a little.");
             }
 
-            this.plugin.send(var4, var1.getName(), var16, 'p', var10);
+            String refused = this.plugin.send(var4, var1.getName(), var16, 'p', var10);
+            if (refused != null) {
+               return error(refused);
+            }
             break;
          case "get":
             String var15 = var3.get("photo").getAsString();
@@ -318,7 +328,7 @@ final class AppChannel implements PluginMessageListener {
 
    private UUID known(UUID var1, JsonObject var2, String var3) {
       UUID var4 = UUID.fromString(var2.get(var3).getAsString());
-      if (!var4.equals(var1) && (var4.equals(Store.ALL) || this.plugin.store().everybody().contains(var4))) {
+      if (!var4.equals(var1) && (var4.equals(Store.ALL) || this.plugin.store().knows(var4))) {
          return var4;
       } else {
          throw new IllegalArgumentException();

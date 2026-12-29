@@ -44,6 +44,7 @@ final class Store {
    private final Logger log;
    private final Map<String, List<Store.Message>> chats = new HashMap<>();
    private final Map<UUID, Store.Person> people = new HashMap<>();
+   private final Map<UUID, Set<UUID>> partners = new HashMap<>();
    private static final int CACHED = 300;
    private static final int[] GONE = new int[0];
    private final Map<String, int[]> photos = new LinkedHashMap<String, int[]>(16, 0.75F, true) {
@@ -75,7 +76,8 @@ final class Store {
          this.readPerson(var8);
       }
 
-      if (!this.damaged) {
+      // A person whose settings were damaged is not loaded, so their photos look unused. Keep every photo until an admin has repaired or removed the .bad file.
+      if (!this.damaged && !this.hasDamagedPeople()) {
          Set var7 = this.used();
 
          for (Path var5 : files(this.photoFolder)) {
@@ -83,6 +85,12 @@ final class Store {
                Files.delete(var5);
             }
          }
+      }
+   }
+
+   private boolean hasDamagedPeople() throws IOException {
+      try (Stream<Path> all = Files.list(this.peopleFolder)) {
+         return all.anyMatch(file -> file.toString().endsWith(".bad"));
       }
    }
 
@@ -131,6 +139,7 @@ final class Store {
       }
 
       this.chats.put(var1.getFileName().toString(), var2);
+      this.connect(var1.getFileName().toString());
    }
 
    private void readPerson(Path var1) throws IOException {
@@ -144,6 +153,7 @@ final class Store {
          var3.quiet = var2.getBoolean("quiet");
          var3.map = var2.getInt("map", -1);
          var3.photos.addAll(var2.getStringList("photos"));
+         var2.getStringList("blocked").forEach(id -> var3.blocked.add(UUID.fromString(id)));
          ConfigurationSection var4 = var2.getConfigurationSection("read");
          if (var4 != null) {
             var4.getKeys(false).forEach(var2x -> var3.read.put(var2x, var4.getLong(var2x)));
@@ -214,6 +224,7 @@ final class Store {
       var3.set("quiet", var2.quiet);
       var3.set("map", var2.map);
       var3.set("photos", new ArrayList<>(var2.photos));
+      var3.set("blocked", var2.blocked.stream().map(UUID::toString).toList());
       var2.read.forEach((var1x, var2x) -> var3.set("read." + var1x, var2x));
       String var4 = var3.saveToString();
       this.later(() -> replace(this.peopleFolder.resolve(var1 + ".yml"), var4));
@@ -233,7 +244,10 @@ final class Store {
 
    Store.Message add(UUID var1, UUID var2, char var3, String var4) {
       String var5 = key(var2, var1);
-      List<Store.Message> var6 = this.chats.computeIfAbsent(var5, var0 -> new ArrayList<>());
+      List<Store.Message> var6 = this.chats.computeIfAbsent(var5, name -> {
+         this.connect(name);
+         return new ArrayList<>();
+      });
       long var7 = Math.max(System.currentTimeMillis(), var6.isEmpty() ? 0L : var6.getLast().time + 1L);
       Store.Message var9 = new Store.Message(var7, var2, var3, var4);
       var6.add(var9);
@@ -252,16 +266,28 @@ final class Store {
       return var9;
    }
 
-   List<UUID> partners(UUID var1) {
-      ArrayList var2 = new ArrayList<>(List.of(ALL));
-
-      for (String var4 : this.chats.keySet()) {
-         int var5 = var4.indexOf(var1.toString());
-         if (var5 >= 0) {
-            var2.add(UUID.fromString(var5 == 0 ? var4.substring(37) : var4.substring(0, 36)));
+   /** Remembers who writes with whom, so that nobody has to search through all chats of the server. */
+   private void connect(String chat) {
+      if (chat.length() == 73) {
+         try {
+            UUID one = UUID.fromString(chat.substring(0, 36));
+            UUID two = UUID.fromString(chat.substring(37));
+            this.partners.computeIfAbsent(one, id -> new HashSet<>()).add(two);
+            this.partners.computeIfAbsent(two, id -> new HashSet<>()).add(one);
+         } catch (IllegalArgumentException e) {
+            this.log.warning("Not a chat: " + chat);
          }
       }
+   }
 
+   boolean knows(UUID id) {
+      Store.Person person = this.people.get(id);
+      return person != null && !person.name.equals("?");
+   }
+
+   List<UUID> partners(UUID var1) {
+      List<UUID> var2 = new ArrayList<>(List.of(ALL));
+      var2.addAll(this.partners.getOrDefault(var1, Set.of()));
       var2.sort(Comparator.<UUID>comparingLong(var2x -> this.chat(var1, var2x).isEmpty() ? 0L : this.chat(var1, var2x).getLast().time).reversed());
       return var2;
    }
@@ -398,6 +424,7 @@ final class Store {
       boolean quiet;
       int map = -1;
       final List<String> photos = new ArrayList<>();
+      final Set<UUID> blocked = new HashSet<>();
       final Map<String, Long> read = new HashMap<>();
    }
 }

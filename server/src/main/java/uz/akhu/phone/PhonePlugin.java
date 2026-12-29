@@ -217,7 +217,9 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
             };
             this.getLogger().info("The phone waits for the AuthMe login");
          } catch (ReflectiveOperationException var5) {
-            this.getLogger().severe("AuthMe cannot be asked who is logged in: " + var5);
+            // Without an answer from AuthMe nobody may read chats: the name alone does not prove who it is.
+            this.loggedIn = player -> false;
+            this.getLogger().severe("AuthMe cannot be asked who is logged in, so the phone stays locked for everybody: " + var5);
          }
       }
    }
@@ -338,13 +340,53 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
       if (this.phone(var1).tooFast()) {
          this.say(var1, "Slow down a little.");
       } else {
-         this.send(var1.getUniqueId(), var1.getName(), var2, var3, var4);
+         String why = this.send(var1.getUniqueId(), var1.getName(), var2, var3, var4);
+         if (why != null) {
+            this.say(var1, why);
+         }
       }
    }
 
-   void send(UUID var1, String var2, UUID var3, char var4, String var5) {
+   /** Why these two cannot write to or call each other, or null when they can. The group is open to everybody. */
+   String refusal(UUID from, UUID to) {
+      if (to.equals(Store.ALL)) {
+         return null;
+      } else if (this.store.person(from).blocked.contains(to)) {
+         return "You blocked " + this.store.name(to) + ". Use /phone unblock " + this.store.name(to) + " first.";
+      } else {
+         return this.store.person(to).blocked.contains(from) ? this.store.name(to) + " does not take calls or messages from you." : null;
+      }
+   }
+
+   private void block(Player player, UUID other, boolean yes) {
+      Store.Person me = this.store.person(player.getUniqueId());
+      String name = "<yellow>" + this.store.name(other) + "</yellow>";
+      if (yes ? me.blocked.add(other) : me.blocked.remove(other)) {
+         this.store.save(player.getUniqueId());
+         Calls.Call call = this.calls.of(player.getUniqueId());
+         if (yes && call != null && call.other(player.getUniqueId()).id.equals(other)) {
+            this.calls.end(player.getUniqueId(), "Call ended");
+         }
+
+         this.say(player, yes ? name + " cannot call you or write to you any more." : name + " can call you and write to you again.");
+      } else {
+         this.say(player, name + (yes ? " is blocked already." : " is not blocked."));
+      }
+   }
+
+   private List<String> blocked(Player player) {
+      return this.store.person(player.getUniqueId()).blocked.stream().map(this.store::name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+   }
+
+   /** Sends a message. Returns null, or the reason why it was not sent. */
+   String send(UUID var1, String var2, UUID var3, char var4, String var5) {
       String var6 = var5.replaceAll("[[\\p{Cc}\\p{Cf}§]&&[^\\x{200D}]]", " ").strip();
       var6 = var6.codePointCount(0, var6.length()) > 200 ? var6.substring(0, var6.offsetByCodePoints(0, 200)) : var6;
+      String why = this.refusal(var1, var3);
+      if (why != null) {
+         return why;
+      }
+
       if (!var6.isEmpty() && !var3.equals(var1)) {
          Store.Message var7 = this.store.add(var3, var1, var4, var6);
          Echo.to(this.app, var1, var3, var7);
@@ -372,6 +414,8 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
             }
          }
       }
+
+      return null;
    }
 
    private static List<Player> online(UUID var0) {
@@ -635,12 +679,29 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
             case "hangup":
                this.calls.end(var5.getUniqueId(), "Call ended");
                break;
+            case "blocked":
+               List<String> names = this.blocked(var5);
+               this.say(var5, names.isEmpty() ? "You blocked nobody." : "You blocked: <yellow>" + String.join("</yellow>, <yellow>", names));
+               break;
+            case "block":
+            case "unblock":
+               UUID other = var4.length < 2 ? null : this.find(var4[1]);
+               if (other == null) {
+                  this.say(var5, "Player not found. Use: <yellow>/phone " + var6 + " Bob");
+               } else if (other.equals(var5.getUniqueId())) {
+                  this.say(var5, "That is you.");
+               } else {
+                  this.block(var5, other, var6.equals("block"));
+               }
+               break;
             case "text":
             case "call":
             case "video":
                UUID var9 = var4.length < 2 ? null : this.find(var4[1]);
                if (var9 == null) {
                   this.say(var5, "Player not found. Use: <yellow>/phone " + var6 + " Bob" + (var6.equals("text") ? " hello" : ""));
+               } else if (var9.equals(var5.getUniqueId())) {
+                  this.say(var5, "That is you.");
                } else if (this.has(var5) == null && !this.app.has(var5.getUniqueId())) {
                   this.say(var5, "You need the <yellow>AKHU Phone</yellow> mod. Ask an admin for it.");
                } else if (var6.equals("text") && var4.length == 2) {
@@ -654,7 +715,7 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
             default:
                this.say(
                   var5,
-                  "<yellow>/phone</yellow> open it, <yellow>/phone text Bob hello</yellow>, <yellow>/phone call Bob</yellow>, <yellow>/phone video Bob</yellow>, <yellow>/phone answer</yellow>, <yellow>/phone hangup"
+                  "<yellow>/phone</yellow> open it, <yellow>/phone text Bob hello</yellow>, <yellow>/phone call Bob</yellow>, <yellow>/phone video Bob</yellow>, <yellow>/phone answer</yellow>, <yellow>/phone hangup</yellow>, <yellow>/phone block Bob</yellow>, <yellow>/phone unblock Bob</yellow>, <yellow>/phone blocked"
                );
          }
 
@@ -670,10 +731,14 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
    }
 
    public List<String> onTabComplete(CommandSender var1, Command var2, String var3, String[] var4) {
+      if (var4.length == 2 && var4[0].equalsIgnoreCase("unblock") && var1 instanceof Player player) {
+         return this.blocked(player).stream().filter(name -> name.toLowerCase(Locale.ROOT).startsWith(var4[1].toLowerCase(Locale.ROOT))).toList();
+      }
+
       List<String> var5 = var4.length == 1
-         ? List.of("text", "call", "video", "answer", "hangup")
+         ? List.of("text", "call", "video", "answer", "hangup", "block", "unblock", "blocked")
          : (
-            var4.length == 2 && List.of("text", "call", "video").contains(var4[0].toLowerCase(Locale.ROOT))
+            var4.length == 2 && List.of("text", "call", "video", "block").contains(var4[0].toLowerCase(Locale.ROOT))
                ? this.store.everybody().stream().map(this.store::name).toList()
                : List.of()
          );

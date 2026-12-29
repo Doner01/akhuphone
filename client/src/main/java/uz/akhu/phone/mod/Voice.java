@@ -56,6 +56,11 @@ final class Voice {
       }
    }
 
+   /** A new call may try the speaker again. */
+   void retry() {
+      this.speakerBroken = false;
+   }
+
    void stop() {
       this.mic(false);
       this.speaker = null;

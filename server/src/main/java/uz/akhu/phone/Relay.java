@@ -361,17 +361,14 @@ final class Relay implements PluginMessageListener {
          return null;
       } else {
          Store var3 = this.plugin.store();
-         List var4 = var3.everybody();
-         HashSet var5 = new HashSet(var4);
-         var5.add(Store.ALL);
          String var6 = null;
          UUID var7 = chat(var2.to);
          if (var2.text != null) {
-            if (var7 != null && var5.contains(var7) && !var7.equals(var1)) {
+            if (var7 != null && (var7.equals(Store.ALL) || var3.knows(var7)) && !var7.equals(var1)) {
                if (!this.writing.computeIfAbsent(var1, var0 -> new Limit(5.0, 0.5)).take()) {
                   var6 = "Slow down a little.";
                } else {
-                  this.plugin.send(var1, var3.name(var1), var7, 't', var2.text);
+                  var6 = this.plugin.send(var1, var3.name(var1), var7, 't', var2.text);
                }
             } else {
                var6 = "This player is not known.";
@@ -380,7 +377,7 @@ final class Relay implements PluginMessageListener {
 
          UUID var8 = chat(var2.open);
          List var9 = null;
-         if (var8 != null && var5.contains(var8) && !var8.equals(var1)) {
+         if (var8 != null && (var8.equals(Store.ALL) || var3.knows(var8)) && !var8.equals(var1)) {
             var3.seen(var1, var8);
             var9 = var3.chat(var1, var8)
                .stream()

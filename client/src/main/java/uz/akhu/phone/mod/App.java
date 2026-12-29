@@ -77,6 +77,8 @@ final class App implements Host {
    private String problem = "";
    private Host.Call call;
    private boolean muted;
+   private boolean canSeen;
+   private boolean refreshing;
    private Host.Cam cam = Host.Cam.OFF;
    private List<String> gallery;
    private Boolean webcam;
@@ -165,6 +167,9 @@ final class App implements Host {
       this.shown = yes;
       this.input(p -> {
          if (yes) {
+            // A camera or microphone may have been plugged in since the last time.
+            this.webcam = this.webcam == Boolean.FALSE ? null : this.webcam;
+            this.mics = null;
             p.open();
          } else {
             p.close();
@@ -189,7 +194,7 @@ final class App implements Host {
          this.lines.clear();
          this.older.clear();
          this.coming.clear();
-         this.outbox.clear();
+         this.heads.clear();
          this.photos.values().removeIf(p -> p == null);
          this.muted = false;
          this.end();
@@ -214,14 +219,19 @@ final class App implements Host {
       this.ringing = this.call != null && this.call.state().equals("ringing");
       this.small = this.call != null && (this.call.state().equals("on") || this.call.state().equals("calling"));
       int wait = 250;
-      if (this.shown || this.small) {
-         wait = Math.clamp((long)this.phone.paint(this.screen), 10, 1000);
-         this.glass.screen(this.screen, this.phone.video(), this.get("case", "E02020"));
-      }
 
-      this.typing = this.phone.typing();
-      this.glass.banner(this.phone.banner());
-      this.next = this.thread.schedule(() -> this.safe(this::paint), (long)wait, TimeUnit.MILLISECONDS);
+      try {
+         if (this.shown || this.small) {
+            wait = Math.clamp((long)this.phone.paint(this.screen), 10, 1000);
+            this.glass.screen(this.screen, this.phone.video(), this.get("case", "E02020"));
+         }
+
+         this.typing = this.phone.typing();
+         this.glass.banner(this.phone.banner());
+      } finally {
+         // One bad picture must not freeze the phone.
+         this.next = this.thread.schedule(() -> this.safe(this::paint), (long)wait, TimeUnit.MILLISECONDS);
+      }
    }
 
    private void tick() {
@@ -229,6 +239,10 @@ final class App implements Host {
       if (now != this.home) {
          this.home = now;
          this.link.watch(this.shown && !this.home);
+         if (this.shown && !this.home) {
+            this.phone.again();
+         }
+
          this.changed();
       }
 
@@ -239,7 +253,11 @@ final class App implements Host {
             this.link.send(text[0], text[1]);
          }
 
-         String lost = this.link.returned();
+         String[] lost = this.link.returned();
+         if (lost != null) {
+            this.phone.restore(lost[0], lost[1]);
+         }
+
          String wrong = this.link.problem();
          if (!wrong.equals(this.problem) || lost != null) {
             this.problem = wrong;
@@ -255,8 +273,29 @@ final class App implements Host {
          this.ask("hello", null, a -> {
             if (a.has("me")) {
                this.me = a.get("name").getAsString();
-               this.set("quiet", a.get("quiet").getAsBoolean() ? "on" : "off", false);
+               this.canSeen = a.has("seen");
+               if (this.get("quiet-away", "no").equals("yes")) {
+                  // Changed while away from the server, so the server does not know it yet.
+                  this.order("quiet", "on", this.get("quiet", "off").equals("on"));
+                  this.set("quiet-away", "no", false);
+               } else {
+                  this.set("quiet", a.get("quiet").getAsBoolean() ? "on" : "off", false);
+               }
+
                this.refresh();
+               if (this.shown) {
+                  this.phone.again();
+               }
+
+               String[] left = this.link.unsent();
+               if (left != null) {
+                  this.outbox.addFirst(left);
+               }
+
+               for (String[] text = this.outbox.poll(); text != null; text = this.outbox.poll()) {
+                  this.send(text[0], text[1]);
+               }
+
                this.ask("people", null, p -> {
                   if (p.has("people")) {
                      this.people = list(p.getAsJsonArray("people"), Host.Person.class);
@@ -267,12 +306,32 @@ final class App implements Host {
       }
    }
 
+   /** Asks for the chat list, at most once in 200 ms, however many messages come in. */
    private void refresh() {
-      this.ask("chats", null, a -> {
-         if (a.has("chats")) {
-            this.chats = list(a.getAsJsonArray("chats"), Host.Chat.class);
+      if (!this.refreshing) {
+         this.refreshing = true;
+         this.thread.schedule(() -> this.safe(() -> {
+            this.refreshing = false;
+            if (this.home) {
+               this.ask("chats", null, a -> {
+                  if (a.has("chats")) {
+                     this.chats = list(a.getAsJsonArray("chats"), Host.Chat.class);
+                  }
+               });
+            }
+         }), 200L, TimeUnit.MILLISECONDS);
+      }
+   }
+
+   /** A message in the chat on the screen is a message read. */
+   private void seen(String chat) {
+      if (this.shown && chat.equals(this.phone.reading())) {
+         if (this.canSeen) {
+            this.order("seen", "chat", chat);
+         } else {
+            this.open(chat);
          }
-      });
+      }
    }
 
    private static <T> List<T> list(JsonArray from, Class<T> type) {
@@ -342,6 +401,7 @@ final class App implements Host {
 
             this.refresh();
             if (!line.mine()) {
+               this.seen(chat);
                this.message(chat, o.get("name").getAsString(), line.kind().equals("p") ? "Photo" : line.text());
             }
             break;
@@ -402,9 +462,14 @@ final class App implements Host {
       } else if (state.equals("ended")) {
          Host.Call old = this.call;
          this.end();
+         this.refresh();
          this.thread.schedule(() -> this.run(() -> {
             if (this.call == old) {
                this.call = null;
+               if (this.shown) {
+                  this.phone.again();
+               }
+
                this.changed();
             }
          }), 2L, TimeUnit.SECONDS);
@@ -552,8 +617,13 @@ final class App implements Host {
    @Override
    public void send(String chat, String text) {
       if (this.home) {
-         this.order("send", "to", chat, "text", text);
-         Resend.after(this, chat);
+         this.ask("send", with("to", chat, "text", text), a -> {
+            if (a.has("error")) {
+               this.phone.restore(chat, text);
+            } else {
+               this.open(chat);
+            }
+         });
       } else {
          this.outbox.add(new String[]{chat, text});
       }
@@ -705,7 +775,13 @@ final class App implements Host {
          this.phone.note(this.noCalls());
       } else {
          this.film(video ? Host.Cam.SELFIE : Host.Cam.OFF);
-         this.order("call", "to", id, "video", video);
+         this.ask("call", with("to", id, "video", video), a -> this.thread.schedule(() -> this.safe(() -> {
+            // The other one is offline or busy: do not keep filming for nothing.
+            if (video && this.call == null && this.cam == Host.Cam.SELFIE) {
+               this.film(Host.Cam.OFF);
+               this.changed();
+            }
+         }), 1L, TimeUnit.SECONDS));
       }
    }
 
@@ -801,8 +877,12 @@ final class App implements Host {
             this.lens();
          }
 
-         if (key.equals("quiet") && tell && this.home) {
-            this.order("quiet", "on", value.equals("on"));
+         if (key.equals("quiet") && tell) {
+            if (this.home) {
+               this.order("quiet", "on", value.equals("on"));
+            } else {
+               this.set("quiet-away", "yes", false);
+            }
          }
 
          this.voice();

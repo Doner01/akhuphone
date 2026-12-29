@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +62,12 @@ import uz.akhu.phone.mod.ui.Host;
 
 public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    static final Logger LOG = LoggerFactory.getLogger("AkhuPhone");
+   static final String ADDRESSES = "213.230.69.193:20159, node2.mchost.uz:20159, akhu.mchost.uz:25565, akhu.mchost.uz:20159";
+   static final String RELAY = "http://node2.mchost.uz:20352/phone/";
+   /** Before 1.3.0 the mod wrote its own addresses into settings.properties. Those are not a choice of the player, so a newer list wins. */
+   private static final Set<String> WRITTEN_BY_OLD_MODS = Set.of(
+      "213.230.69.193:20159, node2.mchost.uz:20159, akhu.mchost.uz:25565, akhu.mchost.uz:20159", "http://node2.mchost.uz:20352/phone/"
+   );
    private static AkhuPhoneMod mod;
    private final Minecraft game = Minecraft.getInstance();
    private Path folder;
@@ -113,6 +120,10 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          int state = this.home() && packet.data().length == 1 ? packet.data()[0] : -1;
          if (state == 2 || state == 3) {
             this.micAllowed = state == 2;
+            if (this.micAllowed) {
+               this.voice.retry();
+            }
+
             this.mic();
          }
       });
@@ -396,10 +407,15 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       }
    }
 
+   static String chosen(String saved, String builtIn) {
+      String own = saved.strip();
+      return own.isEmpty() || WRITTEN_BY_OLD_MODS.contains(own) ? builtIn : own;
+   }
+
    private URI settings() {
       Properties all = new Properties();
-      all.setProperty("addresses", "213.230.69.193:20159, node2.mchost.uz:20159, akhu.mchost.uz:25565, akhu.mchost.uz:20159");
-      all.setProperty("relay", "http://node2.mchost.uz:20352/phone/");
+      all.setProperty("addresses", "");
+      all.setProperty("relay", "");
       all.setProperty("camera", "");
       all.setProperty("microphone", "");
       Path file = this.folder.resolve("settings.properties");
@@ -413,7 +429,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          } else {
             try (Writer out = Files.newBufferedWriter(file)) {
                all.store(
-                  out, "addresses: the only addresses that may use webcam and microphone. camera, microphone: a part of the name, empty = the normal one."
+                  out, "addresses: the only addresses that may use webcam and microphone. addresses, relay: empty = the ones built into the mod. camera, microphone: a part of the name, empty = the normal one."
                );
             }
          }
@@ -421,15 +437,15 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          LOG.warn("The settings cannot be read", var11);
       }
 
-      this.servers = Arrays.stream(all.getProperty("addresses").split(",")).map(AkhuPhoneMod::address).toList();
+      this.servers = Arrays.stream(chosen(all.getProperty("addresses"), ADDRESSES).split(",")).map(AkhuPhoneMod::address).toList();
       this.cameraName = all.getProperty("camera").strip();
       this.micName = all.getProperty("microphone").strip();
 
       try {
-         return URI.create(all.getProperty("relay").strip());
+         return URI.create(chosen(all.getProperty("relay"), RELAY));
       } catch (IllegalArgumentException var6) {
          LOG.warn("The relay address is wrong", var6);
-         return URI.create("http://node2.mchost.uz:20352/phone/");
+         return URI.create(RELAY);
       }
    }
 
