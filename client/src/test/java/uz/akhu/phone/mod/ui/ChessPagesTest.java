@@ -11,6 +11,7 @@ import java.util.List;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import uz.akhu.phone.ChessFixtures;
 
 class ChessPagesTest {
    private long now = 1_800_000_000_000L;
@@ -20,14 +21,7 @@ class ChessPagesTest {
    private Phone phone;
 
    private FakeHost host(boolean black) {
-      board.addProperty("state", "playing"); board.addProperty("you", "me");
-      board.addProperty("white", black ? "p1" : "me"); board.addProperty("black", black ? "me" : "p1");
-      board.addProperty("turn", "me"); board.addProperty("revision", 2);
-      board.addProperty("board", "RNBQKBNRPPPPPPPP................................pppppppprnbqkbnr");
-      board.addProperty("offer", "");
-      JsonArray legal = new JsonArray();
-      legal.add(black ? "e7e5" : "e2e4"); legal.add(black ? "g8f6" : "g1f3");
-      board.add("legal", legal);
+      board = ChessFixtures.start(black);
       return new FakeHost(now) {
          @Override public String chess(String chat) { return board.toString(); }
          @Override public void chess(String chat, String action, String from, String to, String promotion) {
@@ -59,10 +53,13 @@ class ChessPagesTest {
             open(host, width);
             assertNotNull(phone.where("chess-" + (black ? "e7" : "e2")));
             assertNotNull(phone.where("chess-resign"));
+            assertTrue(phone.area("chess-resign").getMaxY() < phone.area("chess-claim").getMinY());
+            assertTrue(phone.area("chess-claim").getMaxY() < 930);
             var area = phone.area("chess-a1");
             assertTrue(area.getMinX() >= 0 && area.getMaxX() <= 540);
             assertTrue(area.getMinY() >= 134 && area.getMaxY() < 960);
             click("chess-" + (black ? "e7" : "e2"));
+            assertTrue(board.getAsJsonArray("legal").toString().contains(black ? "e7e6" : "e2e3"));
             ImageIO.write(screen, "png", screenshots.resolve(language + "-" + (dark ? "dark" : "light") + "-" + width + (black ? "-black" : "-white") + ".png").toFile());
             click("chess-" + (black ? "e5" : "e4"));
             assertEquals(black ? "move:e7e5" : "move:e2e4", actions.getLast());
@@ -110,5 +107,36 @@ class ChessPagesTest {
       click("profilechess");
       assertNotNull(phone.where("chess-e2"));
       click("back"); assertNull(phone.where("chess-e2"));
+   }
+
+   @Test void iconActionsKeepTheirLabelsConfirmationAndDrawCommands() throws Exception {
+      FakeHost host = host(false);
+      host.set("font", "block"); host.set("language", "en"); host.set("dark", "on");
+      open(host, 1080);
+      click("chess-draw"); assertEquals("offer:", actions.getLast());
+      board.addProperty("offer", "p1"); board.addProperty("revision", 3); look();
+      click("chess-draw"); assertEquals("draw:", actions.getLast());
+      click("chess-reject"); assertEquals("reject:", actions.getLast());
+      board.addProperty("offer", ""); board.addProperty("claim", true); board.addProperty("revision", 4); look();
+      click("chess-claim"); assertEquals("claim:", actions.getLast());
+      board.addProperty("claim", false); board.addProperty("revision", 5); look();
+      click("chess-claim"); click("chess-e2"); click("chess-e4");
+      assertEquals("claim:e2e4", actions.getLast());
+      click("chess-resign"); assertFalse(actions.contains("resign:"));
+      ImageIO.write(screen, "png", Path.of("/tmp/chess-screens/en-dark-1080-confirm-resign.png").toFile());
+   }
+
+   @Test void shadedPromotionPiecesAndLabelsWorkInEveryLanguageAndTheme() throws Exception {
+      Path screenshots = Path.of("/tmp/chess-screens"); Files.createDirectories(screenshots);
+      for (String language : new String[]{"en", "uz", "ru"}) for (boolean dark : new boolean[]{false, true}) {
+         for (int width : new int[]{270, 1080}) {
+            FakeHost host = host(false); board = ChessFixtures.promotion();
+            host.set("font", "block"); host.set("language", language); host.set("dark", dark ? "on" : "off");
+            open(host, width); click("chess-a7"); click("chess-a8");
+            for (String piece : new String[]{"q", "r", "b", "n"}) assertNotNull(phone.where("promote-" + piece));
+            ImageIO.write(screen, "png", screenshots.resolve(language + "-" + (dark ? "dark" : "light") + "-" + width + "-promotion.png").toFile());
+            click("promote-r"); assertEquals("move:a7a8r", actions.getLast());
+         }
+      }
    }
 }
