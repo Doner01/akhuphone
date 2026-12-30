@@ -3,12 +3,9 @@ package uz.akhu.phone.mod.ui;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
-import java.awt.geom.Path2D;
-import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -16,6 +13,7 @@ import java.util.List;
 final class ChessPages {
    private static final String INITIAL = "RNBQKBNRPPPPPPPP................................pppppppprnbqkbnr";
    private final Phone phone;
+   private final ChessArt.Scene scene = new ChessArt.Scene();
    private String chat = "", selected = "", promotionTo = "";
    private long revision = -1, resignUntil;
    private boolean claiming;
@@ -55,19 +53,11 @@ final class ChessPages {
       String board = text("board");
       if (board.length() != 64) board = INITIAL;
       boolean playable = available && status.equals("playing") && mine && promotionTo.isEmpty();
+      scene.draw(g, board, white, selected, legal);
       for (int row = 0; row < 8; row++) for (int col = 0; col < 8; col++) {
          int file = white ? col : 7 - col, rank = white ? 7 - row : row;
-         int i = file + rank * 8;
          String square = "" + (char)('a' + file) + (char)('1' + rank);
          double x = 30 + col * 60, y = 244 + row * 60;
-         Color tile = (file + rank) % 2 == 0 ? new Color(0x6B8B83) : new Color(0xD8E5D9);
-         Ui.asIs(() -> Ui.fill(g, new Rectangle2D.Double(x, y, 60, 60), tile));
-         if (selected.equals(square)) Ui.asIs(() -> Ui.fill(g, new Rectangle2D.Double(x, y, 60, 60), new Color(0xEBC45A)));
-         char piece = board.charAt(i);
-         if (piece != '.') piece(g, piece, x + 30, y + 30);
-         if (!selected.isEmpty() && legal.stream().anyMatch(move -> move.startsWith(selected + square))) {
-            Ui.asIs(() -> Ui.fill(g, Ui.circle(x + 30, y + 30, piece == '.' ? 7 : 24), new Color(28, 70, 130, piece == '.' ? 120 : 65)));
-         }
          if (playable) phone.hot("chess-" + square, x, y, 60, 60, () -> phone.click(() -> choose(square)));
       }
       for (int i = 0; i < 8; i++) {
@@ -93,8 +83,8 @@ final class ChessPages {
          });
          action(g, "chess-draw", received ? "Accept draw" : offer ? "Draw offered" : "Offer draw", 278, 772, 238,
             () -> { if (received) send("draw"); else if (!offer) send("offer"); });
-         if (received) action(g, "chess-reject", "No draw", 90, 838, 360, () -> send("reject"));
-         else if (mine) action(g, "chess-claim", flag("claim") ? "Claim draw" : claiming ? "Cancel" : "Claim with move", 90, 838, 360,
+         if (received) action(g, "chess-reject", "No draw", 90, 852, 360, () -> send("reject"));
+         else if (mine) action(g, "chess-claim", flag("claim") ? "Claim draw" : claiming ? "Cancel" : "Claim with move", 90, 852, 360,
             () -> { if (flag("claim")) send("claim"); else { claiming = !claiming; selected = ""; } });
          else label(g, ChessWords.t("Select a piece, then a marked square."), 875, 18, Ui.GREY);
       } else if (available && !status.isEmpty()) {
@@ -133,49 +123,23 @@ final class ChessPages {
       Ui.text(g, Ui.fit(text, 1, size, 484), 270, y, 1, size, color, 1);
    }
    private void action(Graphics2D g, String id, String text, double x, double y, double width, Runnable run) {
-      int hot = phone.hot(id, x, y, width, 54, () -> phone.click(run));
-      Ui.fill(g, Ui.round(x, y, width, 54, 16), hot > 0 ? Ui.SOFT : Ui.CARD);
-      Ui.text(g, Ui.fit(ChessWords.t(text), 1, 21, width - 16), x + width / 2, y + 35, 1, 21, Ui.BLUE, 1);
-   }
-
-   /** Deliberately hand-drawn geometry, independent of the selected text font and locale. */
-   private static void piece(Graphics2D original, char piece, double x, double y) {
-      Graphics2D g = (Graphics2D)original.create();
-      try {
-         g.translate(x, y); g.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-         Color fill = Character.isUpperCase(piece) ? new Color(0xFFF4D9) : new Color(0x283747);
-         Color edge = Character.isUpperCase(piece) ? new Color(0x39404A) : new Color(0xF2E9D2);
-         Path2D p = new Path2D.Double();
-         char type = Character.toUpperCase(piece);
-         p.moveTo(-17, 21); p.lineTo(17, 21); p.lineTo(15, 15); p.lineTo(10, 12);
-         switch (type) {
-            case 'P':
-               p.lineTo(6, -2); p.curveTo(18, -20, -18, -20, -6, -2); break;
-            case 'R':
-               p.lineTo(10, -8); p.lineTo(16, -8); p.lineTo(16, -21); p.lineTo(9, -21);
-               p.lineTo(9, -15); p.lineTo(3, -15); p.lineTo(3, -21); p.lineTo(-3, -21);
-               p.lineTo(-3, -15); p.lineTo(-9, -15); p.lineTo(-9, -21); p.lineTo(-16, -21);
-               p.lineTo(-16, -8); p.lineTo(-10, -8); break;
-            case 'N':
-               p.lineTo(13, -2); p.lineTo(10, -15); p.lineTo(0, -22); p.lineTo(-8, -25);
-               p.lineTo(-8, -17); p.lineTo(-19, -5); p.lineTo(-14, 1); p.lineTo(-2, -4);
-               p.lineTo(-8, 12); break;
-            case 'B':
-               p.lineTo(5, 1); p.curveTo(24, -11, 3, -22, 0, -25);
-               p.curveTo(-3, -22, -24, -11, -5, 1); break;
-            case 'Q':
-               p.lineTo(17, -16); p.lineTo(6, -9); p.lineTo(0, -24);
-               p.lineTo(-6, -9); p.lineTo(-17, -16); break;
-            default:
-               p.lineTo(6, -7); p.lineTo(12, -7); p.lineTo(12, -15);
-               p.lineTo(4, -15); p.lineTo(4, -25); p.lineTo(-4, -25);
-               p.lineTo(-4, -15); p.lineTo(-12, -15); p.lineTo(-12, -7); p.lineTo(-6, -7);
-         }
-         p.lineTo(-10, 12); p.lineTo(-15, 15); p.closePath();
-         g.setColor(fill); g.fill(p); g.setColor(edge); g.draw(p);
-         g.drawLine(-11, 15, 11, 15);
-         if (type == 'B') g.drawLine(1, -16, 6, -9);
-         if (type == 'N') { g.setColor(edge); g.fillOval(0, -14, 3, 3); }
-      } finally { g.dispose(); }
+      int hot = phone.hot(id, x, y, width, 70, () -> phone.click(run));
+      boolean resign = id.equals("chess-resign");
+      ChessArt.actionCard(g, x, y, width, hot > 0, resign && phone.now < resignUntil);
+      Color ink = ChessArt.actionInk(resign);
+      if (id.startsWith("promote-")) {
+         Graphics2D small = (Graphics2D)g.create();
+         small.translate(x + width / 2, y + 22); small.scale(.55, .55);
+         char type = id.charAt(id.length() - 1);
+         if (text("white").equals(text("you"))) type = Character.toUpperCase(type);
+         ChessArt.piece(small, type, 0, 0); small.dispose();
+      } else {
+         String icon = resign ? "resign" : id.equals("chess-draw") ? "draw"
+            : id.equals("chess-claim") ? (claiming ? "close" : "claim")
+            : id.equals("chess-accept") ? "check" : id.equals("chess-rematch") ? "rotate"
+            : id.equals("chess-invite") ? "people" : "close";
+         ChessArt.actionIcon(g, icon, x + width / 2, y + 22, ink);
+      }
+      Ui.text(g, Ui.fit(ChessWords.t(text), 1, 18, width - 16), x + width / 2, y + 56, 1, 18, ink, 1);
    }
 }
