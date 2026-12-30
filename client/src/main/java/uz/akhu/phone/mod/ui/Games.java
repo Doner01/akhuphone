@@ -490,9 +490,9 @@ final class Games {
       boolean better = game.equals("mines") ? score > 0 && (best == 0 || score < best) : score > best;
       if (better) {
          this.phone.host.set("best2." + game, String.valueOf(score));
-         return score;
+         best = score;
       }
-
+      this.phone.host.leaderScore(game, best);
       return best;
    }
 
@@ -574,7 +574,7 @@ final class Games {
    }
 
    /** The icon of a game. */
-   private void picture(Graphics2D g, String page, double cx, double cy, double size) {
+   void picture(Graphics2D g, String page, double cx, double cy, double size) {
       Ui.once(g, "game " + page + " " + Ui.block, cx - size / 2.0, cy - size / 2.0, size, size, 14.0, on -> this.paint(on, page, size / 2.0, size / 2.0, size));
    }
 
@@ -677,6 +677,9 @@ final class Games {
       g.setClip(clip);
       this.phone.button(g, "back", "back", 42.0, 100.0, 25.0, new Color(255, 255, 255, 26), Color.WHITE, this.phone::back);
       Ui.text(g, Words.of("Games"), 82.0, 112.0, 2, 34.0, Color.WHITE, 0);
+      this.phone.hot("leaders", 464, 72, 56, 56, () -> this.phone.click(() -> this.phone.go("leaders", "snake", "push")));
+      GameArt.cup(g, 492, 100, 32);
+      this.phone.tip("leaders", LeaderWords.t("Leaderboard"), 492, 100);
       this.phone.signs(g);
       this.phone.bar(g, Color.WHITE);
    }

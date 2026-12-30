@@ -88,6 +88,7 @@ final class App implements Host {
    private Host.Call call;
    private boolean muted;
    private boolean canSeen;
+   private final LeadersClient leadersClient = new LeadersClient(this);
    private boolean canChess;
    private final ChessClient chessClient = new ChessClient((request, answer) -> this.ask("chess", request, answer));
    private boolean wide;
@@ -248,6 +249,7 @@ final class App implements Host {
          this.me = null;
          this.canChess = false;
          this.chessClient.reset();
+         this.leadersClient.reset();
          this.asked = 0L;
          this.open.clear();
          this.chats = List.of();
@@ -343,6 +345,7 @@ final class App implements Host {
          if (now) this.me = null;
          this.canChess = false;
          this.chessClient.reset();
+         this.leadersClient.reset();
          this.link.watch(this.shown && !this.home);
          if (this.shown && !this.home) {
             this.phone.again();
@@ -398,6 +401,7 @@ final class App implements Host {
                this.refresh();
                this.loadFriends();
                this.server21.hello(a);
+               this.leadersClient.hello(a);
                if (a.has("holds")) {
                   a.getAsJsonObject("holds").entrySet().forEach(e -> this.holds.put(UUID.fromString(e.getKey()), e.getValue().getAsInt()));
                }
@@ -971,6 +975,15 @@ final class App implements Host {
          this.order("hold", "how", this.holding);
       }
    }
+
+   @Override
+   public String leaderProblem() { return this.leadersClient.problem(); }
+
+   @Override
+   public String leaders(String game) { return this.leadersClient.view(game); }
+
+   @Override
+   public void leaderScore(String game, long score) { this.leadersClient.score(game, score); }
 
    @Override
    public String chess(String chat) {

@@ -18,9 +18,15 @@ final class ChessServer {
    private static final Gson GSON = new Gson();
    private final PhonePlugin plugin;
    private final Path folder;
+   private final Leaders leaders;
 
    ChessServer(PhonePlugin plugin, Path data) {
+      this(plugin, data, new Leaders(plugin, data));
+   }
+
+   ChessServer(PhonePlugin plugin, Path data, Leaders leaders) {
       this.plugin = plugin;
+      this.leaders = leaders;
       this.folder = data.resolve("chess");
    }
 
@@ -54,6 +60,7 @@ final class ChessServer {
          Game game = load(file);
          if (game != null && !(game.white.equals(me.toString()) && game.black.equals(who.toString())
             || game.black.equals(me.toString()) && game.white.equals(who.toString()))) return error("Chess could not be loaded or saved.");
+         count(file, game);
          String action = request.has("action") ? request.get("action").getAsString() : "view";
          if (!action.equals("view")) {
             long revision = game == null ? 0 : game.revision;
@@ -61,6 +68,7 @@ final class ChessServer {
             if (action.equals("invite")) {
                if (game != null && (game.state.equals("invited") || game.state.equals("playing"))) return error("A chess game is already open.");
                game = new Game();
+               game.leaderId = UUID.randomUUID().toString();
                game.white = me.toString(); game.black = who.toString(); game.revision = revision;
                game.state = "invited"; game.position = new ChessPosition();
                game.history.add(game.position.key());
@@ -117,6 +125,7 @@ final class ChessServer {
             }
             game.revision++;
             save(file, game);
+            count(file, game);
          }
          JsonObject board = view(game);
          board.addProperty("you", me.toString());
@@ -125,6 +134,13 @@ final class ChessServer {
       } catch (IOException | RuntimeException e) {
          // Fail closed: damaged games are preserved, never silently overwritten.
          return error("Chess could not be loaded or saved.");
+      }
+   }
+
+   private void count(Path file, Game game) throws IOException {
+      if (game != null && game.leaderId != null && (game.state.startsWith("white-wins-") || game.state.startsWith("black-wins-"))) {
+         leaders.win(file.getFileName().toString().replace(".json", ""), game.leaderId,
+            UUID.fromString(game.state.startsWith("white-") ? game.white : game.black));
       }
    }
 
@@ -200,6 +216,7 @@ final class ChessServer {
    }
 
    static final class Game {
+      String leaderId;
       String white, black, state, offer = "";
       long revision;
       ChessPosition position;
