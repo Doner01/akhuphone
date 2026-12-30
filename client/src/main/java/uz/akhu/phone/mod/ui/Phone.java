@@ -1757,7 +1757,9 @@ public final class Phone {
 
          g.clip(new java.awt.geom.Rectangle2D.Double(0.0, 0.0, 540.0, bottom));
          double y = (total < bottom - top ? top + total - 9.0 : bottom - 9.0 + this.scroll) - under;
-         if (seen && y + 10.0 < bottom) {
+         // The name of a button below would cover the half of this word.
+         boolean covered = this.over.matches("send|voice|where|pic") && this.over.equals(this.tipFor) && this.now - this.tipAt >= 450L;
+         if (seen && y + 10.0 < bottom && !covered) {
             Ui.text(g, Words.of("Seen"), 517.0, y + 10.0, 0, 17.0, Ui.GREY, 2);
          }
 

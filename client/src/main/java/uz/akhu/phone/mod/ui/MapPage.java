@@ -7,6 +7,7 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -32,6 +33,8 @@ final class MapPage {
    /** Whether the death point is chosen. */
    private boolean dead;
    private Phone.Page entered;
+   /** Names are above all signs, so that no sign hides a name. */
+   private final List<Runnable> labels = new ArrayList<>();
    private int friend = -1;
    private long asked;
    private BufferedImage ground;
@@ -220,7 +223,8 @@ final class MapPage {
          Ui.raise(g, Ui.circle(px, py, 15.5), c, 0.6);
          Icons.draw(g, icon, px, py, 20.0, Color.WHITE);
          // A friend has the name below. Everything else has it above, because a friend may stand there.
-         label(g, text, icon.equals("person") ? "message" : "", px, icon.equals("person") ? py + 21.0 : (icon.equals("pin") ? py - 47.0 : py - 46.0));
+         double at = icon.equals("person") ? py + 21.0 : (icon.equals("pin") ? py - 47.0 : py - 46.0);
+         this.labels.add(() -> label(g, text, icon.equals("person") ? "message" : "", px, at));
       }
    }
 
@@ -275,9 +279,11 @@ final class MapPage {
             this.sign(g, "pin", Ui.RED, this.place.x(), this.place.z(), this.place.numbers());
          }
 
+         this.labels.forEach(Runnable::run);
          g.setClip(null);
          this.buttons(g, map, here);
       } finally {
+         this.labels.clear();
          Ui.night = night;
       }
 
