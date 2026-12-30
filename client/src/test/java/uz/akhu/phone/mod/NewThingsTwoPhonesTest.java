@@ -254,6 +254,45 @@ class NewThingsTwoPhonesTest extends TwoPhones {
       until("gone", () -> bob.get(() -> bob.app.map().friends().isEmpty()));
    }
 
+   @Test void aPlaceFromTheMapArrivesAsALocation() throws Exception {
+      openBoth();
+      ann.act(a -> a.sendSpot(bob.who(), new Host.MapPoint("Overworld", 1200, Host.MapPoint.NO_HEIGHT, -350)));
+      until("a chosen place", () -> last(bob, ann.who()) != null);
+      assertEquals("l", last(bob, ann.who()).kind());
+      assertEquals("Overworld  x 1200 z -350", last(bob, ann.who()).text());
+      assertEquals("Overworld  x 1200 z -350", last(ann, bob.who()).text(), "Ann sees it too");
+      server.died(ann.id, 10, 63, -7);
+      drain();
+      ann.act(a -> a.sendDeath(bob.who()));
+      until("the death point", () -> last(bob, ann.who()).text().equals("Overworld  10 63 -7"));
+      drain();
+      ann.act(a -> a.sendSpot(bob.who(), new Host.MapPoint("Nether", 1, Host.MapPoint.NO_HEIGHT, 1))); drain();
+      ann.act(a -> a.sendSpot(bob.who(), new Host.MapPoint("Overworld", 30000001, Host.MapPoint.NO_HEIGHT, 1))); drain();
+      bob.act(a -> a.sendDeath(ann.who())); drain();
+      assertEquals(2, lines(bob, ann.who()).size(), "another world, behind the end of the world, and no death");
+      bob.act(a -> a.block(ann.who(), true)); drain();
+      ann.act(a -> a.sendSpot(bob.who(), new Host.MapPoint("Overworld", 5, Host.MapPoint.NO_HEIGHT, 5))); drain();
+      assertEquals(2, lines(bob, ann.who()).size(), "blocked");
+      goAway(bob, ann);
+      assertEquals("Overworld  x 1200 z -350", lines(bob, ann.who()).getFirst().text(), "also from elsewhere");
+      assertEquals("l", lines(bob, ann.who()).getFirst().kind());
+      bob.act(a -> a.sendSpot(ann.who(), new Host.MapPoint("Overworld", 5, Host.MapPoint.NO_HEIGHT, 5))); drain();
+      assertEquals(2, lines(ann, bob.who()).size(), "only on the server itself");
+   }
+
+   @Test void strangeOrdersForAPlaceAreRefused() throws Exception {
+      openBoth();
+      for (String what : List.of(
+         "\"to\":\"%s\"", "\"to\":\"%s\",\"world\":\"Overworld\",\"x\":1.5,\"z\":2", "\"to\":\"%s\",\"world\":\"Overworld\",\"x\":\"1 2 3\",\"z\":2",
+         "\"to\":\"%s\",\"world\":\"Overworld\",\"x\":1e999999,\"z\":2", "\"to\":\"%s\",\"world\":\"arena\",\"x\":1,\"z\":2", "\"to\":\"%s\",\"x\":1,\"z\":2",
+         "\"to\":\"00000000-0000-0000-0000-00000000abcd\",\"world\":\"Overworld\",\"x\":1,\"z\":2")) {
+         server.send(ann.id, TwoPhoneServer.APP, ("{\"do\":\"spot\",\"n\":-5," + what.formatted(bob.who()) + "}").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+         drain();
+      }
+      assertTrue(lines(bob, ann.who()).isEmpty(), lines(bob, ann.who()).toString());
+      assertEquals(7, server.errors().size(), "each one gets an answer: " + server.errors());
+   }
+
    @Test void ringsWithTheToneOfTheCallerUntilAnswered() throws Exception {
       bob.act(a -> { a.set("ring", "harp"); a.set("ring." + ann.who(), "pling"); });
       ann.act(a -> a.call(bob.who(), false));

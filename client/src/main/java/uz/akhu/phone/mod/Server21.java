@@ -62,7 +62,7 @@ final class Server21 {
    // ---- map
 
    Host.MapView map(Host.MapView here) {
-      return new Host.MapView(here.world(), here.x(), here.y(), here.z(), here.world().isEmpty() ? List.of() : this.friends, this.sharing, here.death());
+      return new Host.MapView(here.world(), here.x(), here.y(), here.z(), here.world().isEmpty() || !this.app.atHome() ? List.of() : this.friends, this.sharing, here.death());
    }
 
    void loadMap() {

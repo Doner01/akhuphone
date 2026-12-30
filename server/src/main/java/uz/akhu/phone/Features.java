@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 /**
@@ -29,7 +31,9 @@ final class Features {
    static final int PAGE = 200;
    static final Set<String> REACTIONS = Set.of("\u2764\uFE0F", "\uD83D\uDE02", "\uD83D\uDC4D");
    private static final Set<String> AWAY = Set.of("reply", "react", "forward");
-   private static final Set<String> WRITING = Set.of("reply", "react", "forward", "news-post", "news-delete", "report", "report-delete");
+   private static final Set<String> WRITING = Set.of("reply", "react", "forward", "spot", "news-post", "news-delete", "report", "report-delete");
+   /** The game has nothing behind this. */
+   private static final int FAR = 30000000;
    private static final Gson GSON = new Gson();
    private final PhonePlugin plugin;
    private final News news;
@@ -78,6 +82,7 @@ final class Features {
          case "reply" -> wrong = this.reply(me, ask);
          case "react" -> wrong = this.react(me, ask);
          case "forward" -> wrong = this.forward(me, ask);
+         case "spot" -> wrong = this.spot(me, ask);
          case "map" -> {
             try {
                Player player = Bukkit.getPlayer(me);
@@ -149,6 +154,49 @@ final class Features {
       } else {
          return this.plugin.send(me, this.plugin.store().name(me), to, line.kind(), line.text(), 0L, true);
       }
+   }
+
+   /** A place somebody chose on the map, or where they died last. It becomes the same message as "where I am". */
+   private String spot(UUID me, JsonObject ask) {
+      UUID chat = this.chat(me, ask, "to");
+      Player player = Bukkit.getPlayer(me);
+      if (chat == null || player == null) {
+         return "This player is not known.";
+      }
+
+      String place;
+      if (ask.has("death")) {
+         // Only the server's own knowledge counts here.
+         Location died = player.getLastDeathLocation();
+         if (died == null || died.getWorld() == null) {
+            return "There is no death point.";
+         }
+
+         place = AppChannel.place(died);
+      } else {
+         String x = ask.get("x").getAsString();
+         String z = ask.get("z").getAsString();
+         World world = player.getWorld();
+         if (!x.matches("-?\\d{1,8}") || !z.matches("-?\\d{1,8}") || Math.abs(Integer.parseInt(x)) > FAR || Math.abs(Integer.parseInt(z)) > FAR) {
+            return "The phone did not understand that.";
+         } else if (!ask.get("world").getAsString().equals(onPhones(world))) {
+            return "You are in another world now.";
+         }
+
+         // Nobody knows how high this is, so the message does not say it.
+         place = AppChannel.world(world) + "  x " + Integer.parseInt(x) + " z " + Integer.parseInt(z);
+      }
+
+      return this.plugin.send(me, player.getName(), chat, 'l', place, 0L, false);
+   }
+
+   /** A phone knows only these three names. */
+   private static String onPhones(World world) {
+      return switch (world.getEnvironment()) {
+         case NETHER -> "Nether";
+         case THE_END -> "The End";
+         default -> "Overworld";
+      };
    }
 
    private String react(UUID me, JsonObject ask) {

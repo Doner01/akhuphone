@@ -346,6 +346,9 @@ final class Talk {
 
    void forward(Graphics2D g) {
       String[] what = this.phone.page.arg().split(" ", 2);
+      // The same list also takes a place from the map.
+      Host.MapPoint spot = what[0].equals("spot") ? MapPage.read(what[1]) : null;
+      boolean death = what[0].equals("death");
       Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
       String find = this.phone.field().s.toString().strip().toLowerCase(Locale.ROOT);
       record To(String id, String name, String under, boolean online) {
@@ -365,7 +368,14 @@ final class Talk {
       for (To t : all) {
          if (y > 110.0 && y < 960.0) {
             int s = this.phone.hot("to" + t.id, 0.0, y, 540.0, 80.0, () -> this.phone.click(() -> {
-               this.phone.host.forward(what[1], Long.parseLong(what[0]), t.id);
+               if (death) {
+                  this.phone.host.sendDeath(t.id);
+               } else if (spot != null) {
+                  this.phone.host.sendSpot(t.id, spot);
+               } else {
+                  this.phone.host.forward(what[1], Long.parseLong(what[0]), t.id);
+               }
+
                this.phone.host.sound("send");
                this.phone.back();
             }));
@@ -392,7 +402,7 @@ final class Talk {
       }
 
       this.phone.lines(g, all.size() * 80 + 60, 202.0, 960.0);
-      this.phone.title(g, "Forward to", Color.WHITE);
+      this.phone.title(g, death || spot != null ? "Send to" : "Forward to", Color.WHITE);
       this.phone.finder(g);
       this.phone.bar(g, Ui.INK);
    }

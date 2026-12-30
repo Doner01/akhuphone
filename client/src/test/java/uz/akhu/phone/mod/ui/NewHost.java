@@ -38,6 +38,8 @@ class NewHost extends FakeHost {
          new Report(now - 90000000L, "Cat", "I cannot hear my friend when I use headphones", "2.1.0", "26.3", null, null)));
    }
 
+   boolean atHome = true;
+
    @Override public List<Line> lines(String chat) {
       if (!chat.equals("p1")) return super.lines(chat);
       List<Line> all = new ArrayList<>();
@@ -53,6 +55,10 @@ class NewHost extends FakeHost {
    @Override public void reply(String chat, long time, String text) { this.did.add("reply " + time + " " + text); }
    @Override public void react(String chat, long time, String emoji) { this.did.add("react " + time + " " + emoji); }
    @Override public void forward(String chat, long time, String to) { this.did.add("forward " + time + " " + to); }
+
+   @Override public void sendSpot(String chat, MapPoint spot) { this.did.add("spot " + chat + " " + spot.world() + " " + spot.numbers()); }
+   @Override public void sendDeath(String chat) { this.did.add("death " + chat); }
+   @Override public boolean atHome() { return this.atHome; }
 
    @Override public MapView map() {
       return new MapView("Overworld", -60, 71, 300, List.of(new MapFriend("p2", "Dina", -5, 255), new MapFriend("p1", "Bob", -112, 352)), this.sharing, new MapPoint("Overworld", -20, 48, 340));

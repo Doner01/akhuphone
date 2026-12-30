@@ -11,7 +11,7 @@ class NewThingsTest {
    private static final String[][] PAGES = new String[][]{
       {"appdots", "chatp1", "line903"}, {"appdots", "chatp1", "line901", "reply"}, {"appdots", "chatp1", "line901", "forward"}, {"appdots", "chatp1", "line901", "delete"},
       {"appdots", "chatp1", "search"}, {"appdots", "chatp1", "place902"}, {"appdots", "chatp1", "profile"}, {"appdots", "chatp1", "profile", "ringtone"},
-      {"appmap"}, {"appmap", "mapdeath"}, {"appmap", "mapfriend"}, {"appmap", "mapshare"}, {"appnews"}, {"appnews", "newspost"}, {"appflag"}, {"appflag", "reports"}, {"appflag", "reports", "report*"}, {"appbell", "ringtone"}
+      {"appmap"}, {"appmap", "mapdeath"}, {"appmap", "mapdeath", "mapsend"}, {"appmap", "mapfriend"}, {"appmap", "mapshare"}, {"appnews"}, {"appnews", "newspost"}, {"appflag"}, {"appflag", "reports"}, {"appflag", "reports", "report*"}, {"appbell", "ringtone"}
    };
    private long now = 1_800_000_000_000L;
    private final BufferedImage screen = new BufferedImage(540, 960, 3);
@@ -136,6 +136,67 @@ class NewThingsTest {
       assertTrue(this.did("share true"));
       for (int i = 0; i < 12; i++) this.phone.scroll(i < 6 ? 1.0 : -1.0);
       this.look();
+   }
+
+   private void tap(int x, int y) { this.phone.press(x, y); this.phone.release(x, y); this.look(); }
+
+   @Test void aPlaceOnTheMapGoesIntoAChat() {
+      this.click("appmap");
+      assertNull(this.phone.where("mapsend"), "nothing is chosen yet");
+      this.tap(420, 617);
+      // Two points for a block, so this is 75 blocks to the right of the player and 75 below.
+      this.click("mapsend");
+      this.click("top1");
+      assertTrue(this.did("spot p1 Overworld x 15  z 375"), this.host.did.toString());
+      this.look();
+      assertNotNull(this.phone.where("mapsend"), "back at the map with the same place");
+      this.tap(420, 617);
+      assertNull(this.phone.where("mapsend"), "a second click takes it away");
+      this.click("mapdeath"); this.click("mapsend"); this.click("top2");
+      assertTrue(this.did("death p2"));
+      this.click("mapme");
+      assertNull(this.phone.where("mapsend"));
+   }
+
+   @Test void draggingTheMapChoosesNothing() {
+      this.click("appmap");
+      this.phone.press(200, 400);
+      for (int i = 0; i < 20; i++) this.phone.drag(200 + i * 2, 400 + i);
+      for (int i = 20; i >= 0; i--) this.phone.drag(200 + i * 2, 400 + i);
+      this.phone.release(200, 400); this.look();
+      assertNull(this.phone.where("mapsend"), "it ends where it began, and still was a drag");
+      this.phone.press(200, 400); this.phone.drag(203, 402); this.phone.release(203, 402); this.look();
+      assertNotNull(this.phone.where("mapsend"), "a hand is never quite still");
+   }
+
+   @Test void aFriendOnTheMapOpensTheChat() {
+      this.click("appmap");
+      // Bob stands at -112 352, the player in the middle at -60 300.
+      this.tap(270 - 104, 467 + 104);
+      assertEquals("p1", this.phone.reading());
+      this.click("back");
+      assertNotNull(this.phone.where("mapme"));
+      assertTrue(this.host.did.stream().noneMatch(d -> d.startsWith("spot")));
+   }
+
+   @Test void theMapSaysWhenItCannotSend() {
+      this.host.noServer = "This needs a newer server.";
+      Ui.drawn = new TreeSet<>();
+      try {
+         this.click("appmap"); this.tap(420, 617);
+         assertNull(this.phone.where("mapsend"));
+         assertTrue(Ui.drawn.contains("This needs a newer server."), Ui.drawn.toString());
+         Ui.drawn.clear();
+         this.click("mapdeath"); this.click("mapsend");
+         assertTrue(Ui.drawn.contains("This needs a newer server."));
+         assertNotNull(this.phone.where("mapsend"), "still at the map");
+      } finally { Ui.drawn = null; }
+   }
+
+   @Test void readsBothKindsOfPlaces() {
+      assertEquals(new Host.MapPoint("The End", -5, 64, 7), MapPage.read("The End  -5 64 7"));
+      assertEquals(new Host.MapPoint("Overworld", 100, Host.MapPoint.NO_HEIGHT, -20), MapPage.read("Overworld  x 100 z -20"));
+      for (String no : List.of("", "Overworld", "Overworld x 5", "Overworld  1 2", "Overworld  x 123456789 z 1")) assertNull(MapPage.read(no), no);
    }
 
    @Test void reportsAreShownBeforeTheyAreSent() {

@@ -19,7 +19,7 @@ final class MapPage {
    /** Pixels of the layout for one block. */
    private static final double[] ZOOMS = new double[]{0.5, 1.0, 2.0, 4.0, 8.0};
    /** How the server writes a place into a chat. */
-   private static final Pattern PLACE = Pattern.compile("(.*?)\\s+(-?\\d{1,8}) (-?\\d{1,8}) (-?\\d{1,8})");
+   private static final Pattern PLACE = Pattern.compile("(.*?)\\s+(?:x (-?\\d{1,8}) z (-?\\d{1,8})|(-?\\d{1,8}) (-?\\d{1,8}) (-?\\d{1,8}))");
    private static final long EVERY = 2500L;
    private final Phone phone;
    private int zoom = 2;
@@ -27,6 +27,11 @@ final class MapPage {
    private double cx;
    private double cz;
    private Host.MapPoint place;
+   /** Whether the place was chosen here and not in a chat. */
+   private boolean chosen;
+   /** Whether the death point is chosen. */
+   private boolean dead;
+   private Phone.Page entered;
    private int friend = -1;
    private long asked;
    private BufferedImage ground;
@@ -38,10 +43,24 @@ final class MapPage {
 
    static Host.MapPoint read(String place) {
       Matcher m = PLACE.matcher(place);
-      return m.matches() ? new Host.MapPoint(m.group(1).strip(), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4))) : null;
+      if (!m.matches()) {
+         return null;
+      }
+
+      String world = m.group(1).strip();
+      return m.group(2) != null
+         ? new Host.MapPoint(world, Integer.parseInt(m.group(2)), Host.MapPoint.NO_HEIGHT, Integer.parseInt(m.group(3)))
+         : new Host.MapPoint(world, Integer.parseInt(m.group(4)), Integer.parseInt(m.group(5)), Integer.parseInt(m.group(6)));
    }
 
    void enter() {
+      if (this.phone.page == this.entered) {
+         // Back from a chat or from choosing one: everything is where it was.
+         return;
+      }
+
+      this.entered = this.phone.page;
+      this.chosen = this.dead = false;
       this.place = read(this.phone.page.arg());
       this.follows = true;
       this.friend = -1;
@@ -66,6 +85,60 @@ final class MapPage {
       this.follows = false;
       this.cx = Math.clamp(this.cx - dx / ZOOMS[this.zoom], -3.0E7, 3.0E7);
       this.cz = Math.clamp(this.cz - dy / ZOOMS[this.zoom], -3.0E7, 3.0E7);
+   }
+
+   /** A click that is no drag: on a friend it opens the chat, and anywhere else it chooses a place. */
+   void click(int x, int y) {
+      Host.MapView map = this.phone.host.map();
+      if (map.world().isEmpty() || this.elsewhere(map)) {
+         return;
+      }
+
+      Host.MapFriend near = null;
+      for (Host.MapFriend f : map.friends()) {
+         if (this.far(f.x(), f.z(), x, y) <= 24.0 && (near == null || this.far(f.x(), f.z(), x, y) < this.far(near.x(), near.z(), x, y))) {
+            near = f;
+         }
+      }
+
+      Host.MapPoint died = map.death();
+      if (near != null) {
+         this.phone.host.sound("click");
+         this.phone.go("thread", near.id(), "push");
+      } else if (this.chosen && this.far(this.place.x(), this.place.z(), x, y) <= 24.0) {
+         this.phone.host.sound("click");
+         this.forget();
+      } else if (died != null && died.world().equals(map.world()) && this.far(died.x(), died.z(), x, y) <= 24.0) {
+         this.phone.host.sound("click");
+         this.forget();
+         this.follows = false;
+         this.dead = true;
+      } else if (this.phone.host.noServer() != null) {
+         this.phone.note(this.phone.host.noServer());
+      } else {
+         this.phone.host.sound("click");
+         this.dead = false;
+         this.chosen = true;
+         this.follows = false;
+         double k = ZOOMS[this.zoom];
+         this.place = new Host.MapPoint(
+            map.world(), (int)Math.floor(this.cx + (x - 270.0) / k), Host.MapPoint.NO_HEIGHT, (int)Math.floor(this.cz + (y - MIDDLE) / k)
+         );
+      }
+   }
+
+   private double far(double x, double z, int px, int py) {
+      return Math.hypot(this.sx(x + 0.5) - px, this.sy(z + 0.5) - py);
+   }
+
+   private void forget() {
+      this.place = null;
+      this.chosen = this.dead = false;
+   }
+
+   /** Whether the place of a message is not on the map around the player. */
+   private boolean elsewhere(Host.MapView map) {
+      return this.place != null && (!this.place.world().equals(map.world()) || !this.phone.host.atHome());
    }
 
    void zoom(int by) {
@@ -124,11 +197,17 @@ final class MapPage {
       }
    }
 
-   private static void label(Graphics2D g, String text, double x, double y) {
-      double w = Ui.width(text, 1, 16.5) + 18.0;
+   /** An icon in a label says that a click does something. */
+   private static void label(Graphics2D g, String text, String icon, double x, double y) {
+      double more = icon.isEmpty() ? 0.0 : 21.0;
+      double w = Ui.width(text, 1, 16.5) + 20.0 + more;
       double left = Math.clamp(x - w / 2.0, 10.0, 530.0 - w);
       Ui.fill(g, Ui.round(left, y, w, 26.0, 13.0), new Color(20, 20, 24, 205));
-      Ui.text(g, text, left + w / 2.0, y + 18.5, 1, 16.5, Color.WHITE, 1);
+      if (!icon.isEmpty()) {
+         Icons.draw(g, icon, left + 18.0, y + 13.0, 15.0, Color.WHITE);
+      }
+
+      Ui.text(g, text, left + (w + more) / 2.0, y + 18.5, 1, 16.5, Color.WHITE, 1);
    }
 
    private void sign(Graphics2D g, String icon, Color c, double x, double z, String text) {
@@ -141,7 +220,7 @@ final class MapPage {
          Ui.raise(g, Ui.circle(px, py, 15.5), c, 0.6);
          Icons.draw(g, icon, px, py, 20.0, Color.WHITE);
          // A friend has the name below. Everything else has it above, because a friend may stand there.
-         label(g, text, px, icon.equals("person") ? py + 21.0 : (icon.equals("pin") ? py - 47.0 : py - 46.0));
+         label(g, text, icon.equals("person") ? "message" : "", px, icon.equals("person") ? py + 21.0 : (icon.equals("pin") ? py - 47.0 : py - 46.0));
       }
    }
 
@@ -159,7 +238,7 @@ final class MapPage {
          this.cz = map.z() + 0.5;
       }
 
-      boolean other = this.place != null && here && !this.place.world().equals(map.world());
+      boolean other = here && this.elsewhere(map);
       boolean night = Ui.night;
       Ui.night = false;
       try {
@@ -193,7 +272,7 @@ final class MapPage {
          }
 
          if (this.place != null) {
-            this.sign(g, "pin", Ui.RED, this.place.x(), this.place.z(), this.place.x() + "  " + this.place.y() + "  " + this.place.z());
+            this.sign(g, "pin", Ui.RED, this.place.x(), this.place.z(), this.place.numbers());
          }
 
          g.setClip(null);
@@ -215,13 +294,15 @@ final class MapPage {
       y = LOW - 40.0;
       if (here) {
          this.phone.button(g, "mapme", "target", 500.0, y, 25.0, this.follows ? Ui.BLUE : glass, Color.WHITE, () -> {
-            this.place = null;
+            this.forget();
             this.follows = true;
          });
          y -= 60.0;
          if (map.death() != null) {
             this.phone.button(g, "mapdeath", "skull", 500.0, y, 25.0, glass, Color.WHITE, () -> {
                Host.MapPoint died = map.death();
+               this.forget();
+               this.dead = true;
                this.place = died.world().equals(map.world()) ? null : died;
                this.show(died.x() + 0.5, died.z() + 0.5);
             });
@@ -232,7 +313,7 @@ final class MapPage {
          if (!friends.isEmpty()) {
             this.phone.button(g, "mapfriend", "people", 500.0, y, 25.0, glass, Color.WHITE, () -> {
                this.friend = (this.friend + 1) % friends.size();
-               this.place = null;
+               this.forget();
                this.show(friends.get(this.friend).x() + 0.5, friends.get(this.friend).z() + 0.5);
             });
          }
@@ -246,18 +327,39 @@ final class MapPage {
       Ui.asIs(() -> Ui.fill(g, new Rectangle(0, TOP, 540, 12), Ui.down(TOP, new Color(0, 0, 0, 80), TOP + 12, new Color(0, 0, 0, 0))));
       Host.MapPoint died = map.death();
       String text;
-      if (this.place != null) {
-         text = Words.of(this.place.world()) + "  " + this.place.x() + "  " + this.place.y() + "  " + this.place.z();
+      if (this.dead && died != null) {
+         text = Words.of("Death point") + "  " + died.numbers();
+         if (here && died.world().equals(map.world())) {
+            text += "  ·  " + Words.of("%s blocks", Math.round(Math.hypot(died.x() - map.x(), died.z() - map.z())));
+         }
+      } else if (this.place != null) {
+         text = Words.of(this.place.world()) + "  " + this.place.numbers();
          if (here && !other) {
             text += "  ·  " + Words.of("%s blocks", Math.round(Math.hypot(this.place.x() - map.x(), this.place.z() - map.z())));
          }
-      } else if (here && !this.follows && died != null && died.world().equals(map.world()) && Math.abs(died.x() + 0.5 - this.cx) < 1.0 && Math.abs(died.z() + 0.5 - this.cz) < 1.0) {
-         text = Words.of("Death point") + "  " + died.x() + "  " + died.y() + "  " + died.z() + "  ·  " + Words.of("%s blocks", Math.round(Math.hypot(died.x() - map.x(), died.z() - map.z())));
       } else {
          text = here ? Words.of(map.world()) + "  " + map.x() + "  " + map.y() + "  " + map.z() : Words.of("No world");
       }
 
-      Ui.text(g, Ui.fit(text, 1, 20.0, 500.0), 24.0, LOW + 34.0, 1, 20.0, Ui.INK, 0);
+      boolean picked = this.dead && died != null || this.chosen;
+      String line = Ui.fit(text, 1, 20.0, picked ? 436.0 : 500.0);
+      Ui.text(g, line, 24.0, LOW + 32.0, 1, 20.0, Ui.INK, 0);
+      if (picked) {
+         String what = this.dead ? "death" : "spot " + this.place.world() + "  x " + this.place.x() + " z " + this.place.z();
+         this.phone.button(g, "mapsend", "send", 499.0, LOW + 25.0, 19.0, Ui.BLUE, Color.WHITE, () -> {
+            if (this.phone.host.noServer() != null) {
+               this.phone.note(this.phone.host.noServer());
+            } else {
+               this.phone.go("forward", what, "push");
+            }
+         });
+      } else if (here && !other && this.phone.host.noServer() == null) {
+         String hint = Words.of("Click to choose a place");
+         if (Ui.width(line, 1, 20.0) + Ui.width(hint, 0, 17.0) < 470.0) {
+            Ui.text(g, hint, 516.0, LOW + 32.0, 0, 17.0, Ui.GREY, 2);
+         }
+      }
+
       Ui.fill(g, new Rectangle(24, LOW + 48, 516, 1), Ui.LINE);
       boolean on = map.sharing();
       int s = this.phone.hot("mapshare", 0.0, LOW + 50.0, 540.0, 76.0, () -> this.phone.click(() -> {

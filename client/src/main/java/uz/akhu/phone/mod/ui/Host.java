@@ -229,13 +229,29 @@ public interface Host {
 
    record MapFriend(String id, String name, int x, int z) { }
 
-   record MapPoint(String world, int x, int y, int z) { }
+   record MapPoint(String world, int x, int y, int z) {
+      /** Somebody clicked on the map, and a map does not know how high that is. */
+      public static final int NO_HEIGHT = Integer.MIN_VALUE;
+
+      public String numbers() {
+         return this.y == NO_HEIGHT ? "x " + this.x + "  z " + this.z : this.x + "  " + this.y + "  " + this.z;
+      }
+   }
 
    /** Where the player is, who shares where they are, and where the player died last. Without a world its name is empty. */
    record MapView(String world, int x, int y, int z, List<MapFriend> friends, boolean sharing, MapPoint death) {
       public static final MapView EMPTY = new MapView("", 0, 0, 0, List.of(), false, null);
       public MapView { friends = friends == null ? List.of() : List.copyOf(friends); }
    }
+
+   /** Sends a place chosen on the map of the world the player is in. */
+   default void sendSpot(String chat, MapPoint spot) { }
+
+   /** Sends where the player died last. */
+   default void sendDeath(String chat) { }
+
+   /** Whether the phone is on its server, so that the map around the player is the map of the messages. */
+   default boolean atHome() { return true; }
 
    default String chess(String chat) { return ""; }
 

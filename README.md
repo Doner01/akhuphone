@@ -63,7 +63,7 @@ In Settings:
 
 ## New phone apps in 2.1.0
 
-**Map** is a local surface map. It draws the top blocks of the land that is loaded around you, like the map item of the game. Places where you have not been stay blank. It never asks the server for chunks, and it shows no caves, ores or players who do not share their place. In the Nether, where the top is a ceiling, nothing is drawn. A location message opens the map. Your latest death point is private to you.
+**Map** is a local surface map. It draws the top blocks of the land that is loaded around you, like the map item of the game. Places where you have not been stay blank. It never asks the server for chunks, and it shows no caves, ores or players who do not share their place. In the Nether, where the top is a ceiling, nothing is drawn. A location message opens the map. Click a place on the map and then the blue button to send it to a chat; the message has no height, because the map does not know it. Click a friend to open the chat. Your latest death point is private to you until you send it yourself.
 
 Location sharing starts **off**. Turning it on lets mutual, unblocked friends in the same world see your position while you are online. Turning it off, blocking someone, or ending the friendship removes access. Terrain is never shared.
 

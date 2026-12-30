@@ -1168,6 +1168,33 @@ final class App implements Host {
    }
 
    @Override
+   public void sendSpot(String chat, Host.MapPoint spot) {
+      this.spot(with("to", chat, "world", spot.world(), "x", spot.x(), "z", spot.z()));
+   }
+
+   @Override
+   public void sendDeath(String chat) {
+      this.spot(with("to", chat, "death", true));
+   }
+
+   private void spot(JsonObject what) {
+      if (this.noServer() != null) {
+         this.phone.note(this.noServer());
+      } else {
+         this.ask("spot", what, a -> {
+            if (!a.has("error")) {
+               this.phone.note("Sent");
+            }
+         });
+      }
+   }
+
+   @Override
+   public boolean atHome() {
+      return this.home;
+   }
+
+   @Override
    public Host.MapView map() {
       return this.server21.map(this.game.map());
    }

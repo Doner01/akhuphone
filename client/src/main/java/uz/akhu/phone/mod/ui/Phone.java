@@ -134,6 +134,10 @@ public final class Phone {
    private final Tones tones = new Tones(this);
    /** Whether the mouse holds the map. */
    private boolean onMap;
+   /** Whether the mouse has moved since then, so that it was no click. */
+   private boolean pulled;
+   private int fromX;
+   private int fromY;
    private final java.util.Set<String> flat = new java.util.HashSet<>();
    private boolean lies;
    private int pressX;
@@ -366,6 +370,9 @@ public final class Phone {
       this.dragging = false;
       this.onGame = this.down.isEmpty() && Games.is(this.view());
       this.onMap = this.down.isEmpty() && this.view().equals("map") && this.map.on(y);
+      this.pulled = false;
+      this.fromX = x;
+      this.fromY = y;
       if (this.onGame) {
          this.games.press(this.view(), x, y);
       } else if (this.down.equals("volume")) {
@@ -381,12 +388,16 @@ public final class Phone {
             this.games.drag(this.view(), x, y);
          }
       } else if (this.onMap) {
-         if (this.view().equals("map")) {
-            this.map.drag(x - this.pressX, y - this.dragY);
-         }
+         // A hand is never quite still, so the first few points are still a click.
+         this.pulled |= Math.hypot(x - this.fromX, y - this.fromY) > 8.0;
+         if (this.pulled) {
+            if (this.view().equals("map")) {
+               this.map.drag(x - this.pressX, y - this.dragY);
+            }
 
-         this.pressX = x;
-         this.dragY = y;
+            this.pressX = x;
+            this.dragY = y;
+         }
       } else if (this.down.equals("volume")) {
          this.volume(x);
       } else {
@@ -411,6 +422,9 @@ public final class Phone {
       this.down = "";
       if (this.onMap) {
          this.onMap = false;
+         if (!this.pulled && Math.hypot(x - this.fromX, y - this.fromY) <= 8.0 && this.view().equals("map")) {
+            this.map.click(x, y);
+         }
       } else if (this.onGame) {
          this.onGame = false;
          if (Games.is(this.view())) {
@@ -1168,6 +1182,7 @@ public final class Phone {
          case "smile" -> "Smiles";
          case "pic" -> "Send a photo";
          case "where" -> "Send where I am";
+         case "mapsend" -> "Send to a chat";
          case "voice" -> "Voice message";
          case "delnote", "delreport", "delnews", "del", "dropvoice" -> "Delete";
          case "send", "sendvoice" -> "Send";

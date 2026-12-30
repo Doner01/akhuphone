@@ -24,6 +24,7 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 
@@ -225,13 +226,16 @@ final class AppChannel implements PluginMessageListener {
    }
 
    static String place(Location at) {
-      String world = switch (at.getWorld().getEnvironment()) {
+      return world(at.getWorld()) + "  " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ();
+   }
+
+   static String world(World world) {
+      return switch (world.getEnvironment()) {
          case NORMAL -> "Overworld";
          case NETHER -> "Nether";
          case THE_END -> "The End";
-         default -> at.getWorld().getName();
+         default -> world.getName();
       };
-      return world + "  " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ();
    }
 
    record Recent(String id, String name, boolean online, long time, String text, boolean mine) {

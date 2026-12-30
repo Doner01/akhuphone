@@ -45,6 +45,7 @@ public final class TwoPhoneServer implements AutoCloseable {
    private final World world = mock(World.class);
    private volatile boolean together;
    private final Set<UUID> operators = new HashSet<>();
+   private final Map<UUID, Location> deaths = new HashMap<>();
    private final HttpServer http;
    private final Store store;
    private final AppChannel channel;
@@ -134,6 +135,7 @@ public final class TwoPhoneServer implements AutoCloseable {
       when(player.getName()).thenReturn(name);
       when(player.getWorld()).thenAnswer(c -> together ? world : own);
       when(player.getLocation()).thenAnswer(c -> new Location(world, 12.5, 64, -3));
+      when(player.getLastDeathLocation()).thenAnswer(c -> deaths.get(id));
       when(player.isOnline()).thenAnswer(c -> players.containsKey(id));
       when(player.canSee(any(Player.class))).thenReturn(true);
       when(player.getListeningPluginChannels()).thenReturn(Set.of(APP, PHOTO, VIDEO, VOICE, TOKEN, "akhuphone:state"));
@@ -198,6 +200,7 @@ public final class TwoPhoneServer implements AutoCloseable {
    }
    /** Players stand far from each other until they are put into one world. */
    public void together() { together = true; }
+   public void died(UUID id, int x, int y, int z) { deaths.put(id, new Location(world, x, y, z)); }
    public void operator(UUID id) { operators.add(id); }
    /** Writes many messages at once, as a long chat has them. */
    public void fill(UUID from, UUID to, int count) {
