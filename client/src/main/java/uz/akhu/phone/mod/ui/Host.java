@@ -152,6 +152,57 @@ public interface Host {
    default void zoom(double to) {
    }
 
+   /** Negotiated server support; old hosts keep every 2.0 action working. */
+   default boolean features21() { return false; }
+
+   default void reply(String chat, long time, String text) { }
+
+   default void react(String chat, long time, String emoji) { }
+
+   default void forward(String chat, long time, String to) { }
+
+   default MapView map() { return MapView.EMPTY; }
+
+   default void loadMap() { }
+
+   default void shareLocation(boolean on) { }
+
+   /** A location message, using the server's existing world and x/y/z encoding. */
+   default void mapPlace(String place) { }
+
+   /** The exact sanitized payload that sendReport/copyReport will use. */
+   default String reportPreview(String description) { return ""; }
+
+   default void sendReport(String description, Consumer<String> done) { }
+
+   default void copyReport(String description) { }
+
+   default String chess(String chat) { return ""; }
+
+   default void chess(String chat, String action, String from, String to, String promotion) { }
+
+   default String news() { return ""; }
+
+   default void loadNews() { }
+
+   default void postNews(String title, String text) { }
+
+   default void seenNews(long time) { }
+
+   record MapFriend(String name, int x, int z) { }
+
+   record MapPoint(String world, int x, int z) { }
+
+   record MapView(BufferedImage terrain, String world, int x, int z, List<MapFriend> friends,
+                  boolean sharing, String focus, MapPoint death) {
+      public static final MapView EMPTY = new MapView(null, "", 0, 0, List.of(), false, "", null);
+      public MapView(BufferedImage terrain, String world, int x, int z, List<MapFriend> friends,
+                     boolean sharing, String focus) {
+         this(terrain, world, x, z, friends, sharing, focus, null);
+      }
+      public MapView { friends = friends == null ? List.of() : List.copyOf(friends); }
+   }
+
    public record Call(String state, String id, String name, boolean video, long since, boolean camera, boolean muted, String why) {
    }
 
@@ -179,7 +230,15 @@ public interface Host {
    public record Recent(String id, String name, boolean online, long time, String text, boolean mine) {
    }
 
-   public record Line(long time, String from, boolean mine, String kind, String text) {
+   public record Line(long time, String from, boolean mine, String kind, String text,
+                      long replyTo, java.util.Map<String, Integer> reactions, boolean forwarded) {
+      public Line(long time, String from, boolean mine, String kind, String text) {
+         this(time, from, mine, kind, text, 0L, java.util.Map.of(), false);
+      }
+
+      public Line {
+         reactions = reactions == null ? java.util.Map.of() : java.util.Map.copyOf(reactions);
+      }
    }
 
    public record Person(String id, String name, boolean online) {
