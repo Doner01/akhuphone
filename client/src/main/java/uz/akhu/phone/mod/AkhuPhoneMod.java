@@ -82,6 +82,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private Film film;
    private Glass glass;
    private App app;
+   private SurfaceSurvey surface;
    private boolean micAllowed;
    private boolean muted;
    private boolean speaker = true;
@@ -142,6 +143,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    public void onInitializeClient() {
       mod = this;
       this.folder = FabricLoader.getInstance().getConfigDir().resolve("akhuphone");
+      this.surface = new SurfaceSurvey(this.folder);
       URI relay = this.settings();
       this.film = new Film(data -> this.send(Bytes.VIDEO, data));
       this.glass = new Glass(this.film);
@@ -202,6 +204,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       ClientPlayConnectionEvents.JOIN.register((Join)(handler, sender, client) -> this.newVisit());
       ClientPlayConnectionEvents.DISCONNECT.register((Disconnect)(handler, client) -> client.execute(this::newVisit));
       ClientLifecycleEvents.CLIENT_STOPPING.register((ClientStopping)client -> {
+         this.surface.close();
          this.webcam.quit();
          this.app.quit();
          this.shots.quit();
@@ -257,6 +260,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    }
 
    private void tick() {
+      this.surface.tick(this.game);
       if (!this.listening && this.game.getSoundManager() != null) {
          this.listening = true;
          this.game.getSoundManager().addListener(this::heard);
@@ -319,6 +323,31 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    @Override
    public String name() {
       return this.game.getUser().getName();
+   }
+
+   /** A snapshot is published by the game thread; the phone thread never reads world chunks. */
+   public Host.MapView mapView() {
+      return this.surface == null ? new Host.MapView(null, "", 0, 0, List.of(), false, "") : this.surface.view();
+   }
+
+   public void copy(String text) {
+      this.game.execute(() -> this.game.keyboardHandler.setClipboard(text));
+   }
+
+   /** Allowlisted technical metadata only: no settings, relay addresses, logs, chats or world data. */
+   public String diagnostics() {
+      com.google.gson.JsonObject result = new com.google.gson.JsonObject();
+      result.addProperty("mod", this.version());
+      result.addProperty("minecraft", version("minecraft"));
+      com.google.gson.JsonArray mods = new com.google.gson.JsonArray();
+      FabricLoader.getInstance().getAllMods().stream()
+         .filter(m -> m.getMetadata().getId().matches("[a-z0-9_.-]{1,64}"))
+         .map(m -> m.getMetadata().getId() + "@" + m.getMetadata().getVersion().getFriendlyString().replaceAll("[^a-zA-Z0-9.+_-]", "").substring(0,
+            Math.min(48, m.getMetadata().getVersion().getFriendlyString().replaceAll("[^a-zA-Z0-9.+_-]", "").length())))
+         .sorted().limit(128).forEach(mods::add);
+      result.add("mods", mods);
+      result.add("errors", new com.google.gson.JsonArray());
+      return result.toString();
    }
 
    @Override
@@ -525,6 +554,10 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          SoundManager var10000 = this.game.getSoundManager();
 
          var10000.play(switch (name) {
+            case "ring:bell" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.1F, 0.8F);
+            case "ring:chime" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.1F, 0.8F);
+            case "ring:pling" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.1F, 0.8F);
+            case "ring:classic" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT.value(), 1.1F, 0.8F);
             case "send" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT, 1.8F);
             case "shutter" -> SimpleSoundInstance.forUI(SoundEvents.SPYGLASS_USE, 1.4F);
             case "lock" -> SimpleSoundInstance.forUI(SoundEvents.COMPARATOR_CLICK, 1.6F);
