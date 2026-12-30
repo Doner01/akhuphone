@@ -172,7 +172,11 @@ class PhoneTest {
    private void takesAnything(String game, long seed) {
       String name = game + ", seed " + seed;
       Random random = new Random(seed * 31L + 7L);
-      this.phone.home();
+      // A new phone, so that no paused game of an earlier round goes on.
+      this.phone = new Phone(this.host);
+      this.phone.open();
+      this.look();
+      this.phone.scroll(1.0);
       this.look();
       this.click("appgames");
       this.click("game" + game);
