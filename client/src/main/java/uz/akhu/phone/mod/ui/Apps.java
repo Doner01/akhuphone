@@ -120,7 +120,7 @@ final class Apps {
       this.phone.lines(g, used.size() * 96 + 76, 134.0, 960.0);
       this.phone.title(g, "Notes", Ui.PAPER);
       int next = free;
-      this.phone.button(g, "newnote", "write", 490.0, 100.0, 27.0, new Color(16770746), new Color(14257152), () -> {
+      this.phone.button(g, "newnote", "write", 490.0, 100.0, 27.0, Ui.night ? new Color(0x3D3216) : new Color(16770746), Ui.night ? new Color(0xF2B632) : new Color(14257152), () -> {
          if (next < 0) {
             this.phone.note("You have " + NOTES + " notes. Delete one first.");
          } else {

@@ -51,6 +51,7 @@ final class FriendPages {
    void bars(Graphics2D g) {
       if (this.phone.scroll > 90.0) {
          Ui.fill(g, new Rectangle(0, 0, 540, 134), Ui.PAPER);
+         this.phone.hangs(g, 134);
          this.phone.status(g, Ui.INK);
          this.phone.button(g, "back", "back", 42.0, 98.0, 24.0, Ui.SOFT, Ui.BLUE, () -> this.phone.back());
       } else {

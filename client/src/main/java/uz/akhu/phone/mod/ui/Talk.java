@@ -61,7 +61,7 @@ final class Talk {
       if (x.replyTo() != 0L) {
          String from = x.replyFrom() == null ? "" : Ui.fit(x.replyFrom(), 2, 16.5, 300.0);
          String text = Ui.fit(x.replyText() == null ? Words.of("Deleted message") : Words.last(x.replyText()), 0, 17.5, 300.0);
-         double w = Math.max(Ui.width(from, 2, 16.5), Ui.width(text, 0, 17.5)) + 34.0;
+         double w = Math.max(Ui.width(from, 2, 16.5), Ui.width(text, 0, 17.5)) + 40.0;
          double left = x.mine() ? 519.0 - w : 22.0;
          int s = this.phone.hot("quote" + i, left, y, w, QUOTE - 4.0, () -> this.phone.click(() -> this.find(x.replyTo())));
          Ui.fill(g, Ui.round(left, y, w, QUOTE - 5.0, 12.0), s > 0 ? new Color(14342880) : Ui.SOFT);

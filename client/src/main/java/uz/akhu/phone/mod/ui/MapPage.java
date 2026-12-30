@@ -126,7 +126,7 @@ final class MapPage {
 
    private static void label(Graphics2D g, String text, double x, double y) {
       double w = Ui.width(text, 1, 16.5) + 18.0;
-      double left = Math.clamp(x - w / 2.0, 4.0, 536.0 - w);
+      double left = Math.clamp(x - w / 2.0, 10.0, 530.0 - w);
       Ui.fill(g, Ui.round(left, y, w, 26.0, 13.0), new Color(20, 20, 24, 205));
       Ui.text(g, text, left + w / 2.0, y + 18.5, 1, 16.5, Color.WHITE, 1);
    }
@@ -140,8 +140,8 @@ final class MapPage {
          Ui.fill(g, round, Color.WHITE);
          Ui.raise(g, Ui.circle(px, py, 15.5), c, 0.6);
          Icons.draw(g, icon, px, py, 20.0, Color.WHITE);
-         // A place from a chat has its name above, because a friend may stand there.
-         label(g, text, px, icon.equals("pin") ? py - 47.0 : py + 21.0);
+         // A friend has the name below. Everything else has it above, because a friend may stand there.
+         label(g, text, px, icon.equals("person") ? py + 21.0 : (icon.equals("pin") ? py - 47.0 : py - 46.0));
       }
    }
 

@@ -512,10 +512,10 @@ final class Games {
 
       Ui.text(g, score, 270.0, 116.0, 2, 50.0, Color.WHITE, 1);
       String s = shown(game, best);
-      double w = Ui.width(s, 2, 21.0) + 54.0;
+      double w = Ui.width(s, 2, 21.0) + 63.0;
       GameArt.put(g, Ui.round(520.0 - w, 80.0, w, 40.0, 20.0), GLASS);
-      GameArt.cup(g, 520.0 - w + 23.0, 100.0, 25.0);
-      Ui.text(g, s, 507.0, 107.5, 2, 21.0, Color.WHITE, 2);
+      GameArt.cup(g, 520.0 - w + 25.0, 100.0, 25.0);
+      Ui.text(g, s, 504.0, 107.5, 2, 21.0, Color.WHITE, 2);
       this.phone.signs(g);
       this.phone.bar(g, Color.WHITE);
    }
@@ -643,33 +643,33 @@ final class Games {
          on.fillRect(0, 0, 540, 960);
       });
       double y = 146.0 - this.phone.scroll;
-      double high = 212.0;
+      double high = 196.0;
       for (int i = 0; i < ALL.length; i++) {
          String page = ALL[i][0];
          boolean wide = i == ALL.length - 1 && i % 2 == 0;
          double x = 20.0 + i % 2 * 256.0;
-         double top = y + i / 2 * (high + 14.0);
+         double top = y + i / 2 * (high + 12.0);
          double w = wide ? 500.0 : 244.0;
-         double h = wide ? 128.0 : high;
+         double h = wide ? 112.0 : high;
          if (top < 960.0 && top + h > 60.0) {
             int s = this.phone.hot("game" + page, x, top, w, h, () -> this.phone.click(() -> this.phone.go(page, "", "zoom")));
             Color card = s == 2 ? new Color(0x2E3252) : (s == 1 ? new Color(0x4A5078) : new Color(0x3B4066));
             Ui.raise(g, Ui.round(x, top, w, h, 30.0), card, 4.0);
             double px = wide ? x + 74.0 : x + w / 2.0;
-            this.picture(g, page, px, wide ? top + h / 2.0 : top + 72.0, 96.0);
+            this.picture(g, page, px, wide ? top + h / 2.0 : top + 66.0, wide ? 84.0 : 90.0);
             String name = Ui.fit(Words.of(ALL[i][1]), 2, 23.0, w - 20.0);
             String best = shown(page, this.best(page, 0));
             double tx = wide ? x + 146.0 : x + w / 2.0;
-            double ty = wide ? top + 60.0 : top + 156.0;
+            double ty = wide ? top + 53.0 : top + 143.0;
             Ui.text(g, name, tx, ty, 2, 23.0, Color.WHITE, wide ? 0 : 1);
-            double bw = Ui.width(best, 1, 19.0) + 25.0;
+            double bw = Ui.width(best, 1, 19.0) + 28.0;
             double bx = wide ? tx : tx - bw / 2.0;
             GameArt.cup(g, bx + 9.0, ty + 25.0, 19.0);
-            Ui.text(g, best, bx + 25.0, ty + 32.0, 1, 19.0, new Color(0xB4BAD2), 0);
+            Ui.text(g, best, bx + 28.0, ty + 32.0, 1, 19.0, new Color(0xB4BAD2), 0);
          }
       }
 
-      this.phone.lines(g, 3 * (high + 14.0) + 128.0 + 60.0, 134.0, 960.0);
+      this.phone.lines(g, 3 * (high + 12.0) + 112.0 + 60.0, 134.0, 960.0);
       Shape clip = g.getClip();
       g.clip(GameArt.box(0.0, 0.0, 540.0, 134.0));
       GameArt.back(g, "games", on -> {

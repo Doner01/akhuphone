@@ -1139,7 +1139,7 @@ public final class Phone {
       } else {
          String text = Ui.fit(Words.of(this.tip), 1, 17.0, 380.0);
          double w = Ui.width(text, 1, 17.0) + 24.0;
-         double x = Math.clamp(this.tipX - w / 2.0, 8.0, 532.0 - w);
+         double x = Math.clamp(this.tipX - w / 2.0, 14.0, 526.0 - w);
          double y = this.tipY > 176.0 ? this.tipY - 38.0 : this.tipY + 62.0;
          Ui.asIs(() -> {
             Ui.raise(g, Ui.round(x, y, w, 30.0, 15.0), new Color(0x2B2D35), 2.5);
@@ -1359,7 +1359,9 @@ public final class Phone {
          this.back.push(START);
          this.change(new Phone.Page("camera", ""));
       });
-      Ui.text(g, Ui.fit(Words.of("Click to open"), 1, 21.0, 252.0), 270.0, 872.0, 1, 21.0, new Color(255, 255, 255, 215), 1);
+      // The longest translation keeps the same distance from both round buttons.
+      double size = Math.min(21.0, 21.0 * 226.0 / Ui.width(Words.of("Click to open"), 1, 21.0));
+      Ui.text(g, Words.of("Click to open"), 270.0, 872.0, 1, size, new Color(255, 255, 255, 215), 1);
       Ui.fill(g, Ui.round(180.0, 942.0, 180.0, 7.0, 3.5), Color.WHITE);
    }
 
@@ -1548,7 +1550,7 @@ public final class Phone {
    }
 
    /** What moves goes under the top of the page. */
-   private void hangs(Graphics2D g, int y) {
+   void hangs(Graphics2D g, int y) {
       double much = Math.min(1.0, this.scroll / 30.0);
       g.setPaint(Ui.down(y, new Color(0, 0, 0, (int)((Ui.night ? 120.0 : 34.0) * much)), y + 11.0, new Color(0, 0, 0, 0)));
       g.fillRect(0, y, 540, 11);
