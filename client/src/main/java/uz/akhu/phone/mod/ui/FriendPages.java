@@ -136,6 +136,12 @@ final class FriendPages {
          y += 178.0;
       }
 
+      if (friend && !blocked) {
+         card(g, y, 68.0);
+         this.row(g, "profilechess", "games", Ui.BLUE, ChessWords.t("Chess"), Ui.BLUE, y, false, () -> this.phone.go("chess", id, "push"));
+         y += 88.0;
+      }
+
       boolean asks = !blocked && Host.Friends.has(all.requests(), id);
       card(g, y, asks ? 272.0 : 204.0);
       if (blocked) {

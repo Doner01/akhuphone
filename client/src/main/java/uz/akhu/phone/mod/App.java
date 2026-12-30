@@ -87,6 +87,8 @@ final class App implements Host {
    private Host.Call call;
    private boolean muted;
    private boolean canSeen;
+   private boolean canChess;
+   private final ChessClient chessClient = new ChessClient((request, answer) -> this.ask("chess", request, answer));
    private boolean wide;
    private final Recorder recorder = new Recorder();
    private final Map<String, Clip> clips = new LinkedHashMap<String, Clip>(16, 0.75F, true) {
@@ -239,6 +241,8 @@ final class App implements Host {
    void visit() {
       this.run(() -> {
          this.me = null;
+         this.canChess = false;
+         this.chessClient.reset();
          this.asked = 0L;
          this.open.clear();
          this.chats = List.of();
@@ -320,6 +324,9 @@ final class App implements Host {
       boolean now = this.game.home();
       if (now != this.home) {
          this.home = now;
+         if (now) this.me = null;
+         this.canChess = false;
+         this.chessClient.reset();
          this.link.watch(this.shown && !this.home);
          if (this.shown && !this.home) {
             this.phone.again();
@@ -351,11 +358,18 @@ final class App implements Host {
       } else if (this.me == null && System.currentTimeMillis() - this.asked > 3000L) {
          this.asked = System.currentTimeMillis();
          this.open.clear();
-         this.ask("hello", with("v", Link.VERSION), a -> {
+         this.ask("hello", with("v", Link.VERSION, "chess", true), a -> {
             if (a.has("me")) {
                this.me = a.get("name").getAsString();
                this.id = a.get("me").getAsString();
                this.canSeen = a.has("seen");
+               this.canChess = a.has("chess") && a.get("chess").getAsBoolean();
+               if (a.has("chessInvites") && !this.get("quiet", "off").equals("on")) {
+                  for (var invite : a.getAsJsonArray("chessInvites")) {
+                     JsonObject invitation = invite.getAsJsonObject();
+                     this.phone.message("@" + invitation.get("chat").getAsString(), invitation.get("name").getAsString(), uz.akhu.phone.mod.ui.ChessWords.t("Chess invitation"));
+                  }
+               }
                this.server = a.has("version") ? a.get("version").getAsInt() : 1;
                if (this.get("quiet-away", "no").equals("yes")) {
                   // Changed while away from the server, so the server does not know it yet.
@@ -502,6 +516,15 @@ final class App implements Host {
             if (!line.mine()) {
                this.seen(chat);
                this.message(chat, o.get("name").getAsString(), Phone.words(line));
+            }
+            break;
+         case "chess":
+            String chessChat = o.get("chat").getAsString();
+            this.chessClient.invalidate(chessChat);
+            String chessAction = o.get("action").getAsString();
+            if ((chessAction.equals("invite") || chessAction.equals("move")) && !this.get("quiet", "off").equals("on")) {
+               this.phone.message("@" + chessChat, o.get("name").getAsString(), uz.akhu.phone.mod.ui.ChessWords.t(chessAction.equals("invite") ? "Chess invitation" : "Your turn in chess"));
+               this.sound("message");
             }
             break;
          case "noise":
@@ -931,6 +954,16 @@ final class App implements Host {
          this.told = this.holding;
          this.order("hold", "how", this.holding);
       }
+   }
+
+   @Override
+   public String chess(String chat) {
+      return this.home && this.canChess && this.noExtras() == null ? this.chessClient.view(chat) : "";
+   }
+
+   @Override
+   public void chess(String chat, String action, String from, String to, String promotion) {
+      if (this.home && this.canChess && this.noExtras() == null) this.chessClient.send(chat, action, from, to, promotion);
    }
 
    private void loadFriends() {

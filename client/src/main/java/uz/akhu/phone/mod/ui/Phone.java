@@ -111,7 +111,7 @@ public final class Phone {
    private static final double FLAT_H = 202.0;
    /** The pages with a light background, which dark mode turns dark. The others are dark anyway. */
    private static final java.util.Set<String> PAPERS = java.util.Set.of(
-      "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto",
+      "chess", "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto",
       "search", "forward", "map", "news", "newspost", "report", "reportview", "reports", "reportopen", "ringtone"
    );
    private final Apps apps = new Apps(this);
@@ -124,6 +124,7 @@ public final class Phone {
    private long touched;
    final GroupPages groups = new GroupPages(this);
    final FriendPages profiles = new FriendPages(this);
+   private final ChessPages chessPages = new ChessPages(this);
    private final CameraTools tools = new CameraTools(this);
    private final Talk talk = new Talk(this);
    private final MapPage map = new MapPage(this);
@@ -997,6 +998,9 @@ public final class Phone {
             break;
          case "clip":
             this.clip(g);
+            break;
+         case "chess":
+            this.chessPages.draw(g);
             break;
          case "profile":
             this.profiles.profile(g);

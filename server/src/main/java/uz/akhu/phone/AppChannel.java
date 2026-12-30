@@ -42,6 +42,7 @@ final class AppChannel implements PluginMessageListener {
    private final PhonePlugin plugin;
    private final Map<UUID, AppChannel.User> users = new HashMap<>();
    private Set<UUID> online = Set.of();
+   private ChessServer chess;
 
    AppChannel(PhonePlugin var1) {
       this.plugin = var1;
@@ -353,6 +354,11 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("seen", true);
             var6.addProperty("version", Features.VERSION);
             this.plugin.features().hello(var1, var6);
+            var6.addProperty("chess", true);
+            if (var3.has("chess") && var3.get("chess").getAsBoolean()) {
+               if (this.chess == null) this.chess = new ChessServer(this.plugin, this.plugin.getDataFolder().toPath());
+               var6.add("chessInvites", this.chess.invitations(var4));
+            }
             var2.version = var3.has("v") ? var3.get("v").getAsInt() : 1;
             JsonObject holds = new JsonObject();
             this.users.forEach((id, user) -> {
@@ -362,6 +368,20 @@ final class AppChannel implements PluginMessageListener {
             });
             var6.add("holds", holds);
             break;
+         case "chess":
+            if (this.chess == null) this.chess = new ChessServer(this.plugin, this.plugin.getDataFolder().toPath());
+            JsonObject chessReply = this.chess.request(var4, var3);
+            if (!chessReply.has("error") && var3.has("action") && !var3.get("action").getAsString().equals("view")) {
+               UUID peer = UUID.fromString(var3.get("chat").getAsString());
+               if (this.has(peer)) {
+                  JsonObject change = new JsonObject();
+                  change.addProperty("chat", var4.toString());
+                  change.addProperty("name", this.plugin.store().name(var4));
+                  change.addProperty("action", var3.get("action").getAsString());
+                  this.event(Bukkit.getPlayer(peer), "chess", change);
+               }
+            }
+            return chessReply;
          case "chats":
             var6.add("chats", GSON.toJsonTree(this.plugin.relay().chats(var4)));
             break;
