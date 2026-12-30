@@ -533,10 +533,7 @@ final class Games {
       int s = this.phone.hot("play", 20.0, 140.0, 500.0, 790.0, () -> this.phone.click(() -> this.play(page)));
       Shape paper = Ui.round(65.0, 330.0, 410.0, 322.0, 38.0);
       Ui.shadow(g, paper, 9.0, 0.22);
-      GameArt.put(g, paper, new Color(0x1F2333));
-      GameArt.put(g, Ui.round(65.0, 330.0, 410.0, 322.0, 38.0), new Color(255, 255, 255, 10));
-      Shape icon = Ui.squircle(270.0, 330.0, 116.0);
-      Ui.shadow(g, icon, 5.0, 0.16);
+      Ui.raise(g, paper, new Color(0x2A2F42), 3.0);
       this.picture(g, page, 270.0, 330.0, 116.0);
       String title = won ? "You won" : (over && this.begun ? "Game over" : (this.begun ? "Pause" : game[1]));
       Ui.text(g, Ui.fit(Words.of(title), 2, 36.0, 370.0), 270.0, 438.0, 2, 36.0, Color.WHITE, 1);
@@ -551,8 +548,15 @@ final class Games {
          }
       }
 
-      GameArt.put(g, Ui.round(105.0, 560.0, 330.0, 62.0, 31.0), s > 0 ? Ui.mix(Ui.GREEN, Color.WHITE, 0.14) : Ui.GREEN);
-      Ui.text(g, Words.of(over && this.begun ? "Play again" : (this.begun ? "Go on" : "Play")), 270.0, 600.0, 2, 26.0, Color.WHITE, 1);
+      Shape round = Ui.circle(270.0, 590.0, s == 1 ? 38.0 : 36.0);
+      if (s == 2) {
+         Ui.sink(g, round, Ui.GREEN);
+      } else {
+         Ui.raise(g, round, s == 1 ? Ui.mix(Ui.GREEN, Color.WHITE, 0.1) : Ui.GREEN, 4.0);
+      }
+
+      boolean again = over && this.begun;
+      Icons.draw(g, again ? "reset" : "play", again ? 270.0 : 273.0, 590.0, 38.0, Color.WHITE);
    }
 
    // ---- the list of games
@@ -571,13 +575,18 @@ final class Games {
 
    /** The icon of a game. */
    private void picture(Graphics2D g, String page, double cx, double cy, double size) {
+      Ui.once(g, "game " + page + " " + Ui.block, cx - size / 2.0, cy - size / 2.0, size, size, 14.0, on -> this.paint(on, page, size / 2.0, size / 2.0, size));
+   }
+
+   private void paint(Graphics2D g, String page, double cx, double cy, double size) {
       AffineTransform old = g.getTransform();
       Shape clip = g.getClip();
       g.translate(cx, cy);
       g.scale(size / 100.0, size / 100.0);
       Shape q = Ui.squircle(0.0, 0.0, 100.0);
       Color[] c = colours(page);
-      g.setPaint(Ui.down(-50.0, c[0], 50.0, c[1]));
+      Ui.shadow(g, q, 5.0, 0.13);
+      g.setPaint(Ui.down(-50.0, Ui.mix(c[0], Color.WHITE, 0.1), 50.0, c[1]));
       g.fill(q);
       g.clip(q);
       switch (page) {
@@ -621,6 +630,10 @@ final class Games {
       }
 
       g.setClip(clip);
+      g.setStroke(new BasicStroke(1.6F));
+      g.setPaint(Ui.down(0.0, new Color(0, 0, 0, 0), 50.0, new Color(0, 0, 0, 80)));
+      g.draw(q);
+      Ui.edge(g, q, 190);
       g.setTransform(old);
    }
 
@@ -640,7 +653,8 @@ final class Games {
          double h = wide ? 128.0 : high;
          if (top < 960.0 && top + h > 60.0) {
             int s = this.phone.hot("game" + page, x, top, w, h, () -> this.phone.click(() -> this.phone.go(page, "", "zoom")));
-            GameArt.put(g, Ui.round(x, top, w, h, 30.0), new Color(255, 255, 255, s == 2 ? 44 : (s == 1 ? 34 : 20)));
+            Color card = s == 2 ? new Color(0x2E3252) : (s == 1 ? new Color(0x4A5078) : new Color(0x3B4066));
+            Ui.raise(g, Ui.round(x, top, w, h, 30.0), card, 4.0);
             double px = wide ? x + 74.0 : x + w / 2.0;
             this.picture(g, page, px, wide ? top + h / 2.0 : top + 72.0, 96.0);
             String name = Ui.fit(Words.of(ALL[i][1]), 2, 23.0, w - 20.0);
@@ -788,7 +802,7 @@ final class Games {
    }
 
    private void side(Graphics2D g, String name, double y, int kind) {
-      GameArt.put(g, Ui.round(390.0, y, 130.0, 148.0, 20.0), new Color(0, 0, 0, 80));
+      Ui.sink(g, Ui.round(390.0, y, 130.0, 148.0, 20.0), new Color(0, 0, 0, 80));
       Ui.text(g, Ui.fit(Words.of(name), 1, 18.0, 116.0), 455.0, y + 30.0, 1, 18.0, new Color(0xB4B9E6), 1);
       if (kind >= 0) {
          int[] s = Blocks.SHAPES[kind];
@@ -808,7 +822,7 @@ final class Games {
    }
 
    private void number(Graphics2D g, String name, double y, int value) {
-      GameArt.put(g, Ui.round(390.0, y, 130.0, 94.0, 20.0), new Color(0, 0, 0, 80));
+      Ui.sink(g, Ui.round(390.0, y, 130.0, 94.0, 20.0), new Color(0, 0, 0, 80));
       Ui.text(g, Ui.fit(Words.of(name), 1, 18.0, 116.0), 455.0, y + 30.0, 1, 18.0, new Color(0xB4B9E6), 1);
       Ui.text(g, String.valueOf(value), 455.0, y + 74.0, 2, 34.0, Color.WHITE, 1);
    }
@@ -994,7 +1008,12 @@ final class Games {
 
    private void choice(Graphics2D g, String id, String label, double x, boolean on, Runnable act) {
       int s = this.phone.hot(id, x, 794.0, 243.0, 66.0, () -> this.phone.click(act));
-      GameArt.put(g, Ui.round(x, 794.0, 243.0, 66.0, 22.0), on ? new Color(0xF7E3C4) : new Color(0, 0, 0, s > 0 ? 110 : 80));
+      if (on) {
+         Ui.raise(g, Ui.round(x, 794.0, 243.0, 66.0, 22.0), new Color(0xF0DAB8), 3.0);
+      } else {
+         Ui.sink(g, Ui.round(x, 794.0, 243.0, 66.0, 22.0), new Color(0, 0, 0, s > 0 ? 110 : 80));
+      }
+
       Color ink = on ? new Color(0x3F2A19) : new Color(0xE9D3B5);
       String name = Ui.fit(Words.of(label), 2, 24.0, 150.0);
       double w = Ui.width(name, 2, 24.0) + 44.0;
@@ -1104,7 +1123,7 @@ final class Games {
          on.fillRect(0, 0, 540, 960);
          GameArt.put(on, Ui.round(20.0, 226.0, 500.0, 500.0, 26.0), new Color(92, 42, 26, 150));
          for (int i = 0; i < 16; i++) {
-            GameArt.put(on, Ui.round(34.0 + i % 4 * 120.0, 240.0 + i / 4 * 120.0, 112.0, 112.0, 16.0), new Color(255, 255, 255, 34));
+            Ui.sink(on, Ui.round(34.0 + i % 4 * 120.0, 240.0 + i / 4 * 120.0, 112.0, 112.0, 16.0), new Color(255, 255, 255, 34));
          }
       });
       boolean pops = false;
@@ -1123,8 +1142,9 @@ final class Games {
             double cy = 296.0 + i / 4 * 120.0;
             double side = 112.0 * k;
             Color[] c = tile(value);
-            GameArt.put(g, Ui.round(cx - side / 2.0, cy - side / 2.0 + 4.0, side, side, 16.0), new Color(0, 0, 0, 40));
-            GameArt.put(g, Ui.round(cx - side / 2.0, cy - side / 2.0, side, side, 16.0), c[0]);
+            Shape block = Ui.round(cx - side / 2.0, cy - side / 2.0, side, side - 5.0, 16.0);
+            GameArt.put(g, Ui.round(cx - side / 2.0, cy - side / 2.0 + 5.0, side, side - 5.0, 16.0), Ui.mix(c[0], new Color(0x5A2A1A), 0.42));
+            Ui.raise(g, block, c[0], 0.6);
             String s = String.valueOf(value);
             double size = (s.length() < 3 ? 54.0 : (s.length() == 3 ? 44.0 : (s.length() == 4 ? 34.0 : 27.0))) * k;
             Ui.text(g, s, cx, cy + size * 0.36, 2, size, c[1], 1);
@@ -1137,7 +1157,7 @@ final class Games {
 
       if (this.running) {
          boolean sure = this.phone.sure.equals("2048");
-         int s = this.phone.hot("new2048", 160.0, 790.0, 220.0, 62.0, () -> this.phone.click(() -> {
+         int s = this.phone.hot("new2048", 150.0, 790.0, 240.0, 62.0, () -> this.phone.click(() -> {
             if (this.phone.sure.equals("2048")) {
                this.phone.sure = "";
                this.fresh("2048");
@@ -1145,8 +1165,11 @@ final class Games {
                this.phone.sure = "2048";
             }
          }));
-         GameArt.put(g, Ui.round(160.0, 790.0, 220.0, 62.0, 31.0), sure ? Ui.RED : new Color(92, 42, 26, s > 0 ? 210 : 160));
-         Ui.text(g, Ui.fit(Words.of(sure ? "Really?" : "New game"), 1, 22.0, 200.0), 270.0, 829.0, 1, 22.0, Color.WHITE, 1);
+         Ui.raise(g, Ui.round(150.0, 790.0, 240.0, 62.0, 31.0), sure ? Ui.RED : (s > 0 ? new Color(0x8E452F) : new Color(0x7A3826)), 3.0);
+         String name = Ui.fit(Words.of(sure ? "Really?" : "New game"), 1, 22.0, 170.0);
+         double w = Ui.width(name, 1, 22.0);
+         Icons.draw(g, "reset", 252.0 - w / 2.0, 821.0, 26.0, Color.WHITE);
+         Ui.text(g, name, 274.0 - w / 2.0, 829.0, 1, 22.0, Color.WHITE, 0);
       }
 
       this.card(g, "2048", String.valueOf(this.twenty.score()));

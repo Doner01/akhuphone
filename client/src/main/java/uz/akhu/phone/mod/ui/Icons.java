@@ -279,6 +279,17 @@ final class Icons {
             g.fill(Ui.round(12.9, 2.5, 8.6, 8.6, 2.2));
             g.fill(Ui.round(2.5, 12.9, 8.6, 8.6, 2.2));
             break;
+         case "reset": {
+            pen(g, 2.6);
+            g.draw(new Double(4.0, 4.4, 16.0, 16.0, 60.0, 290.0, 0));
+            g.fill(path(11.4, 0.8, 18.4, 4.9, 11.6, 9.4, 11.4, 5.0));
+            break;
+         }
+         case "copy":
+            pen(g, 2.1);
+            g.draw(Ui.round(8.6, 8.2, 12.0, 13.0, 2.8));
+            g.draw(open(15.6, 4.6, 14.6, 3.2, 5.6, 3.2, 3.6, 5.2, 3.6, 15.0, 5.0, 16.4));
+            break;
          case "more":
             for (int i = -1; i < 2; i++) {
                g.fill(Ui.circle(12.0 + i * 6.6, 12.0, 2.3));

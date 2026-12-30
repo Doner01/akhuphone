@@ -136,11 +136,12 @@ final class MapPage {
       double py = this.sy(z + 0.5);
       if (px > -40.0 && px < 580.0 && py > TOP - 40.0 && py < LOW + 60.0) {
          Shape round = Ui.circle(px, py, 18.0);
-         Ui.shadow(g, round, 3.0, 0.2);
+         Ui.shadow(g, round, 5.0, 0.3);
          Ui.fill(g, round, Color.WHITE);
-         Ui.fill(g, Ui.circle(px, py, 15.5), c);
+         Ui.raise(g, Ui.circle(px, py, 15.5), c, 0.6);
          Icons.draw(g, icon, px, py, 20.0, Color.WHITE);
-         label(g, text, px, py + 21.0);
+         // A place from a chat has its name above, because a friend may stand there.
+         label(g, text, px, icon.equals("pin") ? py - 47.0 : py + 21.0);
       }
    }
 
@@ -241,6 +242,8 @@ final class MapPage {
    /** Where this is, and the switch that lets friends see it. */
    private void card(Graphics2D g, Host.MapView map, boolean here, boolean other) {
       Ui.fill(g, new Rectangle(0, LOW, 540, 160), Color.WHITE);
+      Ui.asIs(() -> Ui.fill(g, new Rectangle(0, LOW - 12, 540, 12), Ui.down(LOW - 12, new Color(0, 0, 0, 0), LOW, new Color(0, 0, 0, 70))));
+      Ui.asIs(() -> Ui.fill(g, new Rectangle(0, TOP, 540, 12), Ui.down(TOP, new Color(0, 0, 0, 80), TOP + 12, new Color(0, 0, 0, 0))));
       Host.MapPoint died = map.death();
       String text;
       if (this.place != null) {

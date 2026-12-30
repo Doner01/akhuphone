@@ -92,8 +92,7 @@ final class Talk {
          double w = chip(e);
          boolean own = e.getKey().equals(x.reacted());
          int s = this.phone.hot("react" + i + "-" + k, left, y - 7.0, w, 29.0, () -> this.phone.click(() -> this.react(x, e.getKey())));
-         Ui.fill(g, Ui.round(left - 2.0, y - 9.0, w + 4.0, 33.0, 16.5), Color.WHITE);
-         Ui.fill(g, Ui.round(left, y - 7.0, w, 29.0, 14.5), own ? (Ui.night ? new Color(0x1D4570) : new Color(0xD6E8FF)) : (s > 0 ? new Color(14342880) : Ui.SOFT));
+         Ui.raise(g, Ui.round(left, y - 7.0, w, 29.0, 14.5), own ? (Ui.night ? new Color(0x1D4570) : new Color(0xD6E8FF)) : (s > 0 ? new Color(14342880) : new Color(0xF4F4F7)), 2.2);
          Ui.text(g, e.getKey(), left + 5.0, y + 13.5, 0, 17.0, Ui.INK, 0);
          if (e.getValue() > 1) {
             Ui.text(g, String.valueOf(e.getValue()), left + w - 9.0, y + 14.0, 1, 16.5, own ? Ui.BLUE : Ui.GREY, 2);
@@ -140,14 +139,14 @@ final class Talk {
       this.phone.hot("menuclose", 0.0, 0.0, 540.0, 960.0, () -> this.menu = 0L);
       Ui.asIs(() -> Ui.fill(g, new Rectangle(0, 0, 540, 960), new Color(0, 0, 0, 110)));
       this.phone.hot("menu", 20.0, y, 500.0, h, null);
-      Ui.fill(g, Ui.round(20.0, y, 500.0, h, 34.0), Ui.CARD);
+      Ui.raise(g, Ui.round(20.0, y, 500.0, h, 34.0), Ui.CARD, 6.0);
       Ui.text(g, Ui.fit(x.from() + ": " + Words.last(Phone.words(x)), 0, 18.0, 440.0), 270.0, y + 30.0, 0, 18.0, Ui.GREY, 1);
       for (int k = 0; k < REACTIONS.length; k++) {
          String emoji = REACTIONS[k];
          double cx = 270.0 + (k - 1) * 120.0;
          boolean own = emoji.equals(x.reacted());
          int s = this.phone.hot("addreact" + k, cx - 50.0, y + 44.0, 100.0, 68.0, () -> this.phone.click(() -> this.react(x, emoji)));
-         Ui.fill(g, Ui.round(cx - 50.0, y + 46.0, 100.0, 64.0, 32.0), own ? (Ui.night ? new Color(0x1D4570) : new Color(0xD6E8FF)) : (s > 0 ? new Color(14342880) : Ui.SOFT));
+         Ui.raise(g, Ui.round(cx - 50.0, y + 46.0, 100.0, 64.0, 32.0), own ? (Ui.night ? new Color(0x1D4570) : new Color(0xD6E8FF)) : (s > 0 ? new Color(14342880) : Ui.SOFT), 2.4);
          double size = s == 1 ? 40.0 : 36.0;
          Ui.text(g, emoji, cx, y + 78.0 + size * 0.36, 0, size, Ui.INK, 1);
       }

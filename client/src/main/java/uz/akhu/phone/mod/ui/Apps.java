@@ -103,7 +103,7 @@ final class Apps {
       for (int i : used) {
          if (y > 30.0 && y < 960.0) {
             int s = this.phone.hot("note" + i, 20.0, y, 500.0, 84.0, () -> this.phone.click(() -> this.phone.go("note", String.valueOf(i), "push")));
-            Ui.fill(g, Ui.round(20.0, y, 500.0, 84.0, 20.0), s > 0 ? Ui.SOFT : Ui.CARD);
+            Ui.raise(g, Ui.round(20.0, y, 500.0, 84.0, 20.0), s > 0 ? Ui.SOFT : Ui.CARD, 3.0);
             String[] parts = this.saved(i).strip().split("\n", 2);
             Ui.text(g, Ui.fit(parts[0], 2, 23.0, 455.0), 42.0, y + 37.0, 2, 23.0, Ui.INK, 0);
             String rest = parts.length > 1 ? parts[1].strip().replace('\n', ' ') : "";
@@ -180,7 +180,12 @@ final class Apps {
          boolean op = i % 4 == 3;
          Color c = op ? ORANGE : (i < 3 ? new Color(10395300) : KEY);
          int s = this.phone.hot("key" + key, cx - 54.0, cy - 54.0, 108.0, 108.0, () -> this.phone.click(() -> this.calc.press(key)));
-         Ui.fill(g, Ui.circle(cx, cy, s == 2 ? 48.0 : 51.0), s > 0 ? Ui.mix(c, Color.WHITE, 0.2) : c);
+         if (s == 2) {
+            Ui.sink(g, Ui.circle(cx, cy + 1.0, 49.0), c);
+         } else {
+            Ui.raise(g, Ui.circle(cx, cy, 51.0), s == 1 ? Ui.mix(c, Color.WHITE, 0.14) : c, 4.0);
+         }
+
          Color ink = i < 3 ? Color.BLACK : Color.WHITE;
          if (key == 'b') {
             Icons.draw(g, "back", cx - 2.0, cy, 36.0, ink);
@@ -217,20 +222,31 @@ final class Apps {
       return parts ? text + ".%d".formatted(ms / 100L % 10L) : text;
    }
 
-   private void pillButton(Graphics2D g, String id, String label, double x, double y, double w, Color c, Runnable act) {
+   /** With an icon, or with a text where no icon says it. */
+   private void pillButton(Graphics2D g, String id, String icon, String label, double x, double y, double w, Color c, Runnable act) {
       int s = this.phone.hot(id, x, y, w, 62.0, () -> this.phone.click(act));
-      Ui.fill(g, Ui.round(x, y, w, 62.0, 31.0), s > 0 ? Ui.mix(c, Color.WHITE, 0.15) : c);
-      Ui.text(g, Ui.fit(Words.of(label), 1, 22.0, w - 20.0), x + w / 2.0, y + 39.0, 1, 22.0, Color.WHITE, 1);
+      if (s == 2) {
+         Ui.sink(g, Ui.round(x, y, w, 62.0, 31.0), c);
+      } else {
+         Ui.raise(g, Ui.round(x, y, w, 62.0, 31.0), s == 1 ? Ui.mix(c, Color.WHITE, 0.12) : c, 3.0);
+      }
+
+      if (icon.isEmpty()) {
+         Ui.text(g, Ui.fit(Words.of(label), 1, 22.0, w - 20.0), x + w / 2.0, y + 39.0, 1, 22.0, Color.WHITE, 1);
+      } else {
+         Icons.draw(g, icon, x + w / 2.0, y + 31.0, 32.0, Color.WHITE);
+         this.phone.tip(id, label, x + w / 2.0, y);
+      }
    }
 
    private void clock(Graphics2D g) {
       paper(g, NIGHT);
       long now = this.phone.now;
       Ui.text(g, Words.of("Stopwatch"), 28.0, 186.0, 2, 22.0, new Color(10000540), 0);
-      Ui.fill(g, Ui.round(20.0, 204.0, 500.0, 270.0, 30.0), new Color(2369842));
+      Ui.raise(g, Ui.round(20.0, 204.0, 500.0, 270.0, 30.0), new Color(2369842), 4.0);
       long passed = this.counted + (this.timing ? now - this.started : 0L);
       Ui.text(g, span(passed, true), 270.0, 330.0, 1, 88.0, Color.WHITE, 1);
-      this.pillButton(g, "watch", this.timing ? "Stop" : "Start", 40.0, 388.0, 222.0, this.timing ? Ui.RED : Ui.GREEN, () -> {
+      this.pillButton(g, "watch", this.timing ? "stop" : "play", this.timing ? "Stop" : "Start", 40.0, 388.0, 222.0, this.timing ? Ui.RED : Ui.GREEN, () -> {
          if (this.timing) {
             this.counted += this.phone.now - this.started;
          }
@@ -238,12 +254,12 @@ final class Apps {
          this.timing = !this.timing;
          this.started = this.phone.now;
       });
-      this.pillButton(g, "watchreset", "Reset", 278.0, 388.0, 222.0, KEY, () -> {
+      this.pillButton(g, "watchreset", "reset", "Reset", 278.0, 388.0, 222.0, KEY, () -> {
          this.timing = false;
          this.counted = 0L;
       });
       Ui.text(g, Words.of("Timer"), 28.0, 532.0, 2, 22.0, new Color(10000540), 0);
-      Ui.fill(g, Ui.round(20.0, 550.0, 500.0, 344.0, 30.0), new Color(2369842));
+      Ui.raise(g, Ui.round(20.0, 550.0, 500.0, 344.0, 30.0), new Color(2369842), 4.0);
       boolean on = this.ends > 0L;
       long rest = on ? Math.max(0L, this.ends - now) : this.left;
       Ui.text(g, span(rest + (on ? 999L : 0L), false), 270.0, 666.0, 1, 88.0, on ? ORANGE : Color.WHITE, 1);
@@ -251,7 +267,7 @@ final class Apps {
       String[] names = new String[]{"+0:10", "+1:00", "+5:00", "+10:00"};
       for (int i = 0; i < 4; i++) {
          long add = more[i] * 1000L;
-         this.pillButton(g, "add" + i, names[i], 40.0 + i * 117.0, 716.0, 109.0, KEY, () -> {
+         this.pillButton(g, "add" + i, "", names[i], 40.0 + i * 117.0, 716.0, 109.0, KEY, () -> {
             long most = 24L * 3600L * 1000L;
             if (this.ends > 0L) {
                this.ends = Math.min(this.ends + add, this.phone.now + most);
@@ -261,7 +277,7 @@ final class Apps {
          });
       }
 
-      this.pillButton(g, "timer", on ? "Stop" : "Start", 40.0, 806.0, 222.0, on ? Ui.RED : Ui.GREEN, () -> {
+      this.pillButton(g, "timer", on ? "stop" : "play", on ? "Stop" : "Start", 40.0, 806.0, 222.0, on ? Ui.RED : Ui.GREEN, () -> {
          if (this.ends > 0L) {
             this.left = Math.max(0L, this.ends - this.phone.now);
             this.ends = 0L;
@@ -271,7 +287,7 @@ final class Apps {
             this.phone.note("Set a time first.");
          }
       });
-      this.pillButton(g, "timerreset", "Reset", 278.0, 806.0, 222.0, KEY, () -> {
+      this.pillButton(g, "timerreset", "reset", "Reset", 278.0, 806.0, 222.0, KEY, () -> {
          this.ends = 0L;
          this.left = 0L;
       });

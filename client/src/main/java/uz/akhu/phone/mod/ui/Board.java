@@ -105,15 +105,18 @@ final class Board {
       this.phone.foot(g, Ui.PAPER);
    }
 
-   /** A wide button at the bottom of a page. Grey while it cannot do anything. */
-   private void wide(Graphics2D g, String id, String label, double y, boolean ready, Runnable act) {
-      this.phone.groups.wide(g, id, label, y, ready ? Ui.BLUE : new Color(12171712), Color.WHITE, ready ? act : () -> this.phone.note("Write something first."));
+   /** A round button with a word under it at the bottom of a page. Grey while it cannot do anything. */
+   private void round(Graphics2D g, String id, String icon, String label, double cx, Color c, Color ink, Runnable act) {
+      this.phone.button(g, id, icon, cx, 848.0, 33.0, c, ink, act);
+      Ui.text(g, Ui.fit(Words.of(label), 1, 18.0, 236.0), cx, 904.0, 1, 18.0, Ui.GREY, 1);
    }
+
+   private static final Color OFF = new Color(12171712);
 
    private void count(Graphics2D g, int most) {
       int n = Phone.letters(this.phone.field().s);
       if (n > most * 4 / 5) {
-         Ui.text(g, n + "/" + most, 500.0, 818.0, 1, 17.0, n >= most ? Ui.RED : Ui.GREY, 2);
+         Ui.text(g, n + "/" + most, 496.0, 776.0, 1, 17.0, n >= most ? Ui.RED : Ui.GREY, 2);
       }
    }
 
@@ -122,7 +125,12 @@ final class Board {
       this.phone.editor(g, "Title, and the news below it", 160.0, 19, 48.0, 444.0, true);
       this.count(g, LETTERS + TITLE);
       String s = this.phone.field().s.toString().strip();
-      this.wide(g, "donews", "Show to everybody", 834.0, !s.isEmpty(), () -> {
+      this.round(g, "donews", "send", "Show to everybody", 270.0, s.isEmpty() ? OFF : Ui.BLUE, Color.WHITE, () -> {
+         if (s.isEmpty()) {
+            this.phone.note("Write something first.");
+            return;
+         }
+
          String[] part = s.split("\n", 2);
          String title = part[0].strip();
          if (Phone.letters(title) > TITLE) {
@@ -146,7 +154,14 @@ final class Board {
       FriendPages.card(g, 150.0, 640.0);
       this.phone.editor(g, "What went wrong?", 160.0, 19, 48.0, 444.0, false);
       this.count(g, LETTERS);
-      this.wide(g, "reportnext", "Next", 834.0, !this.phone.field().s.toString().isBlank(), () -> this.phone.go("reportview", "", "push"));
+      boolean ready = !this.phone.field().s.toString().isBlank();
+      this.round(g, "reportnext", "next", "Next", 270.0, ready ? Ui.BLUE : OFF, Color.WHITE, () -> {
+         if (ready) {
+            this.phone.go("reportview", "", "push");
+         } else {
+            this.phone.note("Write something first.");
+         }
+      });
       this.phone.title(g, "Report a problem", Ui.PAPER);
       int waiting = this.phone.host.reportCount();
       if (waiting >= 0) {
@@ -187,8 +202,8 @@ final class Board {
       Ui.fill(g, new Rectangle(0, 806, 540, 154), Ui.PAPER);
       Ui.fill(g, new Rectangle(0, 806, 540, 1), Ui.LINE);
       boolean ready = this.phone.host.noServer() == null;
-      this.half(g, "copyreport", "Copy", 28.0, Ui.SOFT, Ui.INK, () -> this.phone.host.copyReport(text));
-      this.half(g, "sendreport", "Send", 276.0, ready ? Ui.BLUE : new Color(12171712), Color.WHITE, () -> {
+      this.round(g, "copyreport", "copy", "Copy", 190.0, Ui.SOFT, Ui.INK, () -> this.phone.host.copyReport(text));
+      this.round(g, "sendreport", "send", "Send", 350.0, ready ? Ui.BLUE : OFF, Color.WHITE, () -> {
          if (ready) {
             this.phone.host.sendReport(text, () -> this.done("report", "Thank you. The report is sent."));
          } else {
@@ -199,19 +214,13 @@ final class Board {
       this.phone.bar(g, Ui.INK);
    }
 
-   private void half(Graphics2D g, String id, String label, double x, Color c, Color ink, Runnable act) {
-      int s = this.phone.hot(id, x, 834.0, 236.0, 56.0, () -> this.phone.click(act));
-      Ui.fill(g, Ui.round(x, 834.0, 236.0, 56.0, 28.0), s > 0 ? Ui.mix(c, Color.BLACK, s == 2 ? 0.2 : 0.08) : c);
-      Ui.text(g, Words.of(label), x + 118.0, 870.0, 2, 23.0, ink, 1);
-   }
-
    private void reports(Graphics2D g) {
       List<Host.Report> all = this.phone.host.reports();
       double y = 150.0 - this.phone.scroll;
       for (Host.Report r : all) {
          if (y > 30.0 && y < 960.0) {
             int s = this.phone.hot("report" + r.time(), 20.0, y, 500.0, 92.0, () -> this.phone.click(() -> this.phone.go("reportopen", String.valueOf(r.time()), "push")));
-            Ui.fill(g, Ui.round(20.0, y, 500.0, 92.0, 22.0), s > 0 ? Ui.SOFT : Ui.CARD);
+            Ui.raise(g, Ui.round(20.0, y, 500.0, 92.0, 22.0), s > 0 ? Ui.SOFT : Ui.CARD, 3.0);
             Ui.text(g, Ui.fit(r.from(), 2, 21.0, 320.0), 42.0, y + 38.0, 2, 21.0, Ui.INK, 0);
             Ui.text(g, this.phone.ago(r.time()), 498.0, y + 38.0, 0, 18.0, Ui.GREY, 2);
             Ui.text(g, Ui.fit(r.text(), 0, 19.5, 455.0), 42.0, y + 68.0, 0, 19.5, Ui.GREY, 0);

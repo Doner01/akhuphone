@@ -220,7 +220,7 @@ class NewThingsTest {
          String last = "";
          try {
             if (i % 60 == 0) { this.open(); for (String step : PAGES[i / 60 % PAGES.length]) if (this.phone.where(step) != null) this.click(step); }
-            if (i % 600 == 599) { this.open(); this.click("appflag"); this.phone.type("Lag"); this.look(); this.click("reportnext"); }
+            if (i % 600 == 599) { this.host = new NewHost(this.now); this.open(); this.click("appflag"); this.phone.type("Lag"); this.look(); this.click("reportnext"); }
             List<String> ids = this.phone.ids(); seen.addAll(ids);
             switch (random.nextInt(10)) {
                case 0 -> this.phone.type(texts[random.nextInt(texts.length)]);

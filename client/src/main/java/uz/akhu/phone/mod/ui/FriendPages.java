@@ -63,7 +63,12 @@ final class FriendPages {
 
    private void tile(Graphics2D g, String id, String icon, String label, double x, double y, boolean on, Runnable act) {
       int s = this.phone.hot(id, x, y, 156.0, 92.0, () -> this.phone.click(act));
-      Ui.fill(g, Ui.round(x, y, 156.0, 92.0, 24.0), Ui.CARD);
+      if (s == 2) {
+         Ui.sink(g, Ui.round(x, y, 156.0, 92.0, 24.0), Ui.CARD);
+      } else {
+         Ui.raise(g, Ui.round(x, y, 156.0, 92.0, 24.0), Ui.CARD, 3.0);
+      }
+
       if (s > 0) {
          Ui.fill(g, Ui.round(x, y, 156.0, 92.0, 24.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
       }
@@ -79,7 +84,7 @@ final class FriendPages {
          Ui.fill(g, Ui.round(28.0, y + 4.0, 484.0, 60.0, 20.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
       }
 
-      Ui.asIs(() -> Ui.fill(g, Ui.round(42.0, y + 15.0, 38.0, 38.0, 11.0), c));
+      Ui.asIs(() -> Ui.raise(g, Ui.round(42.0, y + 15.0, 38.0, 38.0, 11.0), c, 1.6));
       Icons.draw(g, icon, 61.0, y + 34.0, 24.0, Color.WHITE);
       Ui.text(g, Ui.fit(Words.of(label), 1, 22.0, 390.0), 98.0, y + 42.0, 1, 22.0, ink, 0);
       if (line) {
@@ -88,7 +93,7 @@ final class FriendPages {
    }
 
    static void card(Graphics2D g, double y, double h) {
-      Ui.fill(g, Ui.round(24.0, y, 492.0, h, 26.0), Ui.CARD);
+      Ui.raise(g, Ui.round(24.0, y, 492.0, h, 26.0), Ui.CARD, 3.0);
    }
 
    void profile(Graphics2D g) {
