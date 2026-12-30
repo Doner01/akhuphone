@@ -14,7 +14,14 @@ public final class ChessFixtures {
    }
 
    public static JsonObject promotion() {
-      return view(new ChessPosition("K...............................................P..............k", true, 0, -1, 0, 1), false);
+      return promotion(false);
+   }
+
+   public static JsonObject promotion(boolean black) {
+      if (!black) return view(new ChessPosition("K...............................................P..............k", true, 0, -1, 0, 1), false);
+      char[] pieces = new char[64]; java.util.Arrays.fill(pieces, '.');
+      pieces[7] = 'K'; pieces[63] = 'k'; pieces[8] = 'p';
+      return view(new ChessPosition(new String(pieces), false, 0, -1, 0, 1), true);
    }
 
    private static JsonObject view(ChessPosition p, boolean black) {

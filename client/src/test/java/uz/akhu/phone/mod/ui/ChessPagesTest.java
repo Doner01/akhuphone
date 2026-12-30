@@ -129,13 +129,48 @@ class ChessPagesTest {
    @Test void shadedPromotionPiecesAndLabelsWorkInEveryLanguageAndTheme() throws Exception {
       Path screenshots = Path.of("/tmp/chess-screens"); Files.createDirectories(screenshots);
       for (String language : new String[]{"en", "uz", "ru"}) for (boolean dark : new boolean[]{false, true}) {
-         for (int width : new int[]{270, 1080}) {
-            FakeHost host = host(false); board = ChessFixtures.promotion();
+         for (int width : new int[]{270, 1080}) for (boolean black : new boolean[]{false, true}) {
+            FakeHost host = host(black); board = ChessFixtures.promotion(black);
             host.set("font", "block"); host.set("language", language); host.set("dark", dark ? "on" : "off");
-            open(host, width); click("chess-a7"); click("chess-a8");
+            open(host, width); click(black ? "chess-a2" : "chess-a7"); click(black ? "chess-a1" : "chess-a8");
             for (String piece : new String[]{"q", "r", "b", "n"}) assertNotNull(phone.where("promote-" + piece));
-            ImageIO.write(screen, "png", screenshots.resolve(language + "-" + (dark ? "dark" : "light") + "-" + width + "-promotion.png").toFile());
-            click("promote-r"); assertEquals("move:a7a8r", actions.getLast());
+            ImageIO.write(screen, "png", screenshots.resolve(language + "-" + (dark ? "dark" : "light") + "-" + width + "-promotion" + (black ? "-black" : "") + ".png").toFile());
+            click("promote-r"); assertEquals(black ? "move:a2a1r" : "move:a7a8r", actions.getLast());
+         }
+      }
+   }
+
+   @Test void primaryAndSecondaryCardsUseTheSameVisibleGap() {
+      open(host(false), 540);
+      var resign = phone.area("chess-resign");
+      var draw = phone.area("chess-draw");
+      var claim = phone.area("chess-claim");
+      double across = draw.getMinX() - resign.getMaxX();
+      double down = claim.getMinY() - resign.getMaxY() - 4; // the raised card's lower shadow
+      assertEquals(across, down, .01, "the lower card needs the same clear gap as the pair");
+   }
+
+   @Test void allChessPagesKeepControlsAlignedAndSeparatedFromLegendsAndFooter() {
+      for (String language : new String[]{"en", "uz", "ru"}) for (boolean dark : new boolean[]{false, true}) {
+         for (int width : new int[]{270, 1080}) for (boolean black : new boolean[]{false, true}) {
+            for (String state : new String[]{"none", "invited", "playing", "draw-stalemate", "white-wins-mate"}) {
+               FakeHost host = host(black); board.addProperty("state", state);
+               if (state.equals("playing")) board.addProperty("offer", black ? "p1" : "other");
+               host.set("font", "block"); host.set("language", language); host.set("dark", dark ? "on" : "off");
+               open(host, width);
+               for (String id : phone.ids()) {
+                  if (!id.startsWith("chess-") || id.matches("chess-[a-h][1-8]")) continue;
+                  var area = phone.area(id);
+                  assertTrue(area.getMinX() >= ChessLayout.FRAME_X && area.getMaxX() <= ChessLayout.FRAME_X + ChessLayout.FRAME_WIDTH, id);
+                  assertTrue(area.getMinY() >= ChessLayout.ACTIONS_Y && area.getMaxY() + 4 <= 930, id);
+               }
+               if (state.equals("playing")) {
+                  var first = phone.area("chess-resign");
+                  var lower = phone.area("chess-reject");
+                  assertNotNull(lower);
+                  assertEquals(ChessLayout.GAP, lower.getMinY() - first.getMaxY() - 4, .01);
+               }
+            }
          }
       }
    }

@@ -49,7 +49,7 @@ final class ChessPages {
          : status.equals("declined") ? "Invitation declined"
          : (status.startsWith(white ? "white-" : "black-") ? "You won" : "Your friend won");
       label(g, ChessWords.t(headline) + (status.equals("playing") && flag("check") ? " · " + ChessWords.t("Check") : ""), 202, 24, Ui.BLUE);
-      if (claiming) label(g, ChessWords.t("Choose a move to claim draw."), 231, 18, Ui.GREY);
+      if (claiming) label(g, ChessWords.t("Choose a move to claim draw."), 224, 18, Ui.GREY);
       String board = text("board");
       if (board.length() != 64) board = INITIAL;
       boolean playable = available && status.equals("playing") && mine && promotionTo.isEmpty();
@@ -57,36 +57,35 @@ final class ChessPages {
       for (int row = 0; row < 8; row++) for (int col = 0; col < 8; col++) {
          int file = white ? col : 7 - col, rank = white ? 7 - row : row;
          String square = "" + (char)('a' + file) + (char)('1' + rank);
-         double x = 30 + col * 60, y = 244 + row * 60;
-         if (playable) phone.hot("chess-" + square, x, y, 60, 60, () -> phone.click(() -> choose(square)));
+         double x = ChessLayout.x(col), y = ChessLayout.y(row);
+         if (playable) phone.hot("chess-" + square, x, y, ChessLayout.CELL, ChessLayout.CELL, () -> phone.click(() -> choose(square)));
       }
-      for (int i = 0; i < 8; i++) {
-         Ui.text(g, "" + (char)('a' + (white ? i : 7 - i)), 60 + i * 60, 745, 1, 17, Ui.GREY, 1);
-         Ui.text(g, "" + (white ? 8 - i : i + 1), 16, 282 + i * 60, 1, 17, Ui.GREY, 1);
-      }
+      ChessLayout.coordinates(g, white);
       if (!promotionTo.isEmpty()) {
-         label(g, ChessWords.t("Choose a promotion"), 784, 22, Ui.INK);
+         label(g, ChessWords.t("Choose a promotion"), ChessLayout.PROMPT_Y, 22, Ui.INK);
          String[] names = {"Queen", "Rook", "Bishop", "Knight"}, pieces = {"q", "r", "b", "n"};
          for (int i = 0; i < 4; i++) {
             String p = pieces[i];
-            action(g, "promote-" + p, names[i], 24 + i * 126, 808, 114, () -> move(p));
+            action(g, "promote-" + p, names[i], ChessLayout.FRAME_X + i * (ChessLayout.PROMOTION_WIDTH + ChessLayout.GAP),
+               ChessLayout.PROMOTION_Y, ChessLayout.PROMOTION_WIDTH, () -> move(p));
          }
       } else if (available && status.equals("none")) {
-         action(g, "chess-invite", "Invite", 90, 782, 360, () -> send("invite"));
+         action(g, "chess-invite", "Invite", ChessLayout.FRAME_X, ChessLayout.ACTIONS_Y, ChessLayout.FRAME_WIDTH, () -> send("invite"));
       } else if (status.equals("invited")) {
-         if (!white) action(g, "chess-accept", "Accept", 24, 782, 238, () -> send("accept"));
-         action(g, "chess-decline", white ? "Cancel" : "Decline", white ? 90 : 278, 782, white ? 360 : 238, () -> send("decline"));
+         if (!white) action(g, "chess-accept", "Accept", ChessLayout.FRAME_X, ChessLayout.ACTIONS_Y, ChessLayout.PAIR_WIDTH, () -> send("accept"));
+         action(g, "chess-decline", white ? "Cancel" : "Decline", white ? ChessLayout.FRAME_X : ChessLayout.SECOND_X,
+            ChessLayout.ACTIONS_Y, white ? ChessLayout.FRAME_WIDTH : ChessLayout.PAIR_WIDTH, () -> send("decline"));
       } else if (status.equals("playing")) {
          boolean offer = !text("offer").isEmpty(), received = offer && !text("offer").equals(you);
-         action(g, "chess-resign", phone.now < resignUntil ? "Really resign?" : "Resign", 24, 772, 238, () -> {
+         action(g, "chess-resign", phone.now < resignUntil ? "Really resign?" : "Resign", ChessLayout.FRAME_X, ChessLayout.ACTIONS_Y, ChessLayout.PAIR_WIDTH, () -> {
             if (phone.now < resignUntil) send("resign"); else resignUntil = phone.now + 5000;
          });
-         action(g, "chess-draw", received ? "Accept draw" : offer ? "Draw offered" : "Offer draw", 278, 772, 238,
+         action(g, "chess-draw", received ? "Accept draw" : offer ? "Draw offered" : "Offer draw", ChessLayout.SECOND_X, ChessLayout.ACTIONS_Y, ChessLayout.PAIR_WIDTH,
             () -> { if (received) send("draw"); else if (!offer) send("offer"); });
-         if (received) action(g, "chess-reject", "No draw", 90, 852, 360, () -> send("reject"));
-         else if (mine) action(g, "chess-claim", flag("claim") ? "Claim draw" : claiming ? "Cancel" : "Claim with move", 90, 852, 360,
+         if (received) action(g, "chess-reject", "No draw", ChessLayout.FRAME_X, ChessLayout.SECONDARY_Y, ChessLayout.FRAME_WIDTH, () -> send("reject"));
+         else if (mine) action(g, "chess-claim", flag("claim") ? "Claim draw" : claiming ? "Cancel" : "Claim with move", ChessLayout.FRAME_X, ChessLayout.SECONDARY_Y, ChessLayout.FRAME_WIDTH,
             () -> { if (flag("claim")) send("claim"); else { claiming = !claiming; selected = ""; } });
-         else label(g, ChessWords.t("Select a piece, then a marked square."), 875, 18, Ui.GREY);
+         else label(g, ChessWords.t("Select a piece, then a marked square."), ChessLayout.SHORT_NOTE_Y, 18, Ui.GREY);
       } else if (available && !status.isEmpty()) {
          String reason = switch (status) {
             case "draw-stalemate" -> "Stalemate"; case "draw-material" -> "Insufficient material";
@@ -94,10 +93,11 @@ final class ChessPages {
             case "draw-fivefold" -> "Fivefold repetition"; case "draw-75" -> "75 moves";
             default -> status.endsWith("mate") ? "Checkmate" : status.endsWith("resign") ? "Resignation" : "";
          };
-         label(g, ChessWords.t(reason), 786, 23, Ui.GREY);
-         action(g, "chess-rematch", "Play again", 90, 816, 360, () -> send("invite"));
+         label(g, ChessWords.t(reason), ChessLayout.PROMPT_Y, 23, Ui.GREY);
+         action(g, "chess-rematch", "Play again", ChessLayout.FRAME_X, ChessLayout.PROMOTION_Y, ChessLayout.FRAME_WIDTH, () -> send("invite"));
       }
-      if (!status.equals("playing")) label(g, ChessWords.t("Games are saved on the server."), 912, 18, Ui.GREY);
+      if (!status.equals("playing")) label(g, ChessWords.t("Games are saved on the server."),
+         status.equals("none") || status.equals("invited") || status.isEmpty() ? ChessLayout.SHORT_NOTE_Y : ChessLayout.LONG_NOTE_Y, 18, Ui.GREY);
       phone.foot(g, Ui.PAPER);
       phone.wake(1000);
    }
