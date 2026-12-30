@@ -85,8 +85,11 @@ abstract class TwoPhones {
       String who() { return id.toString(); }
    }
 
+   /** Whether the server still has the 2.0.0 plugin. */
+   boolean old() { return false; }
    @BeforeEach void start() throws Exception {
       server = new TwoPhoneServer(Files.createDirectories(folder.resolve("server")));
+      if (old()) server.old();
       ann = new Phone(1, "Ann"); bob = new Phone(2, "Bob");
       until("both actual Apps handshake", () -> server.hellos(ann.id) > 0 && server.hellos(bob.id) > 0);
       until("relay keys exchanged", () -> server.tokens(ann.id) > 0 && server.tokens(bob.id) > 0);

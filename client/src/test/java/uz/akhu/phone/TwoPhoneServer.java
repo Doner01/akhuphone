@@ -146,6 +146,11 @@ public final class TwoPhoneServer implements AutoCloseable {
          if (kind.equals(APP)) {
             JsonObject json = JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
             if (json.has("error")) errors.add(json.get("error").getAsString());
+            if (old) {
+               json = asOld(json);
+               if (json == null) return null;
+               data = json.toString().getBytes(StandardCharsets.UTF_8);
+            }
          }
          receivers.get(id).accept(kind, data.clone());
          return null;
@@ -156,6 +161,30 @@ public final class TwoPhoneServer implements AutoCloseable {
       OfflinePlayer offline = mock(OfflinePlayer.class);
       bukkit.when(() -> Bukkit.getOfflinePlayer(id)).thenReturn(offline);
       channel.tick();
+   }
+
+   private static final Set<String> OLD_ORDERS = Set.of("hello", "chats", "people", "open", "seen", "typing", "where", "hold", "friends", "friend", "block",
+      "privacy", "delete", "calls", "group-new", "group", "group-add", "group-remove", "send", "photo", "get", "quiet", "call", "answer", "hangup", "mute",
+      "camera", "noise");
+   private static final Set<String> OLD_EVENTS = Set.of("call", "online", "message", "read", "friends", "deleted", "gone", "noise", "typing", "hold", "note", "open");
+   private static final Set<String> OLD_LINE = Set.of("time", "from", "mine", "kind", "text");
+   private boolean old;
+   private final List<String> unknown = new ArrayList<>();
+
+   /** From now on phones meet the orders and answers of the 2.0.0 plugin. */
+   public void old() { old = true; }
+   /** Orders that the 2.0.0 plugin does not know. */
+   public List<String> unknown() { return List.copyOf(unknown); }
+
+   private static JsonObject asOld(JsonObject json) {
+      if (json.has("event") && !OLD_EVENTS.contains(json.get("event").getAsString())) return null;
+      if (json.has("version")) {
+         json.addProperty("version", 6);
+         json.keySet().retainAll(Set.of("n", "me", "name", "quiet", "seen", "version", "holds"));
+      }
+      if (json.has("line")) json.getAsJsonObject("line").keySet().retainAll(OLD_LINE);
+      if (json.has("lines")) json.getAsJsonArray("lines").forEach(line -> line.getAsJsonObject().keySet().retainAll(OLD_LINE));
+      return json;
    }
 
    /** Models a network delivery, preserving the order sent by each mod. */
@@ -173,6 +202,14 @@ public final class TwoPhoneServer implements AutoCloseable {
             if (kind.equals(APP)) {
                JsonObject json = JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
                if ("people".equals(json.get("do").getAsString())) hellos.merge(from, 1, Integer::sum);
+               if (old && !OLD_ORDERS.contains(json.get("do").getAsString())) {
+                  unknown.add(json.get("do").getAsString());
+                  JsonObject no = new JsonObject();
+                  no.addProperty("error", "This needs a newer server.");
+                  no.add("n", json.get("n"));
+                  receivers.get(from).accept(APP, no.toString().getBytes(StandardCharsets.UTF_8));
+                  return;
+               }
             }
             channel.onPluginMessageReceived(kind, player, data);
          }

@@ -601,4 +601,19 @@ class PhoneTest {
          assertTrue(seen.contains(page), "never seen: " + page);
       }
    }
+
+   @Test
+   void theDateIsWrittenAsInEachLanguage() {
+      long day = java.time.ZonedDateTime.of(2026, 12, 30, 12, 0, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+      try {
+         Words.use("ru");
+         assertEquals("среда, 30 декабря", Phone.day(day));
+         Words.use("uz");
+         assertEquals("chorshanba, 30 dekabr", Phone.day(day));
+         Words.use("en");
+         assertEquals("Wednesday, December 30", Phone.day(day));
+      } finally {
+         Words.use("en");
+      }
+   }
 }

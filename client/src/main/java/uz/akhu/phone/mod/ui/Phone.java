@@ -1348,7 +1348,7 @@ public final class Phone {
       this.hot("lock", 0.0, 0.0, 540.0, 960.0, this::unlock);
       this.status(g, Color.WHITE);
       Icons.draw(g, "lock", 270.0, 92.0, 28.0, Color.WHITE);
-      Ui.text(g, format("EEEE, MMMM d", this.now), 270.0, 152.0, 1, 25.0, new Color(255, 255, 255, 235), 1);
+      Ui.text(g, day(this.now), 270.0, 152.0, 1, 25.0, new Color(255, 255, 255, 235), 1);
       Ui.text(g, time(this.now), 270.0, Ui.block ? 270.0 : 280.0, 2, Ui.block ? 141.0 : 140.0, Color.WHITE, 1);
       List<Host.Chat> news = this.host.chats().stream().filter(cx -> cx.unread() > 0).limit(3L).toList();
       double y = 798 - news.size() * 112;
@@ -3073,6 +3073,11 @@ public final class Phone {
 
    static String format(String p, long t) {
       return DateTimeFormatter.ofPattern(p, Words.locale()).format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()));
+   }
+
+   /** Only English puts the month first. */
+   static String day(long t) {
+      return format(Words.locale().getLanguage().equals("en") ? "EEEE, MMMM d" : "EEEE, d MMMM", t);
    }
 
    private static String time(long t) {
