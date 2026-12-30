@@ -1,0 +1,71 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# A rerun must never cancel a run while it is attaching draft assets.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate tag, version and main ancestry
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 tools/release.py validate --tag "$RELEASE_TAG"
+      - name: Test release safety logic (no publishing)
+        run: python3 -m unittest discover -s tools/tests -v
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build both jars
+        run: ./gradlew clean build
+      - name: Stage only the two exact release filenames
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 tools/release.py stage --tag "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-jars
+          path: release-assets/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-jars
+          path: release-assets
+      - name: Recheck main and publish a complete draft as latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          git fetch origin '+refs/heads/main:refs/remotes/origin/main' '+refs/tags/*:refs/tags/*'
+          python3 tools/release.py publish --tag "$RELEASE_TAG"

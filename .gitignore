@@ -15,3 +15,6 @@ bin/
 # System
 .DS_Store
 Thumbs.db
+
+# Python release tooling
+__pycache__/
