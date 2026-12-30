@@ -98,6 +98,27 @@ class NewThingsTwoPhonesTest extends TwoPhones {
    }
 
 
+   @Test void aNewMemberDoesNotReadOlderMessagesThroughAnAnswer() throws Exception {
+      try (Phone cy = new Phone(3, "Cy")) {
+         until("third phone", () -> server.hellos(cy.id) > 0);
+         String group = group(ann, bob);
+         ann.act(a -> a.open(group)); bob.act(a -> a.open(group)); drain();
+         ann.act(a -> a.send(group, "The chest is under the bed"));
+         until("before the new member", () -> last(bob, group) != null);
+         long time = last(bob, group).time();
+         ann.act(a -> a.groupAdd(group, cy.who()));
+         cy.act(a -> { a.open(group); a.loadGroup(group); });
+         until("new member", () -> cy.get(() -> cy.app.group(group) != null) && lines(cy, group) != null);
+         bob.act(a -> a.reply(group, time, "Nice"));
+         for (Phone phone : List.of(ann, cy)) {
+            until("the answer reaches " + phone.name, () -> last(phone, group) != null && last(phone, group).text().equals("Nice"));
+            cy.act(a -> a.open(group)); drain();
+            assertEquals(phone == ann ? "The chest is under the bed" : null, last(phone, group).replyText());
+         }
+         assertTrue(lines(cy, group).stream().noneMatch(l -> l.text().contains("chest")));
+      }
+   }
+
    @Test void readsALongChatToItsFirstMessage() throws Exception {
       server.fill(ann.id, bob.id, 2100);
       openBoth();

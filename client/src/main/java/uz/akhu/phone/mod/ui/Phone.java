@@ -117,7 +117,7 @@ public final class Phone {
    /** The pages with a field to search in below the title. */
    private static final java.util.Set<String> LISTS = java.util.Set.of("people", "search", "forward", "newgroup");
    private final Apps apps = new Apps(this);
-   private final Games games = new Games(this);
+   final Games games = new Games(this);
    /** Whether the mouse was pressed on a game and not on a button. */
    private boolean onGame;
    /** The buttons over a camera picture go away after this many milliseconds without the mouse. */

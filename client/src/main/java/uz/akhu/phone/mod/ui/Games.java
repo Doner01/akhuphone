@@ -29,7 +29,7 @@ final class Games {
    private static final long LOOK = 650L;
    private static final Color GLASS = new Color(0, 0, 0, 70);
    private final Phone phone;
-   private final Random random = new Random();
+   final Random random = new Random();
    private final List<double[]> sparks = new ArrayList<>();
    private final Set<Phone.Key> held = EnumSet.noneOf(Phone.Key.class);
    private Snake snake;

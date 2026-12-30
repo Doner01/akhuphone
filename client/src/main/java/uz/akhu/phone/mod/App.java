@@ -273,10 +273,11 @@ final class App implements Host {
 
    /** What is being written right now is finished first, so that no file is left half written. */
    void quit() {
-      this.thread.execute(this.thread::shutdownNow);
-
       try {
+         this.thread.execute(this.thread::shutdownNow);
          this.thread.awaitTermination(2L, TimeUnit.SECONDS);
+      } catch (RejectedExecutionException e) {
+         return;
       } catch (InterruptedException e) {
          Thread.currentThread().interrupt();
       }
