@@ -238,6 +238,46 @@ class PhoneTest {
       assertNotNull(this.phone.where("play"), "it waits for a click");
    }
 
+   /** The banner of a call said K, also when the player had chosen another key. */
+   @Test
+   void aCallNamesTheKeyOfThePlayer() {
+      this.host.call = new Host.Call("ringing", "p1", "Bob", false, 0L, false, false, "");
+      this.phone.close();
+      java.util.function.Supplier<int[]> banner = () -> {
+         this.now += 700L;
+         BufferedImage image = this.phone.banner();
+         return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+      };
+      int[] k = banner.get();
+      this.host.key = "G";
+      int[] g = banner.get();
+      this.host.key = "K";
+      assertFalse(java.util.Arrays.equals(k, g), "another key");
+      assertArrayEquals(k, banner.get(), "nothing else changes");
+   }
+
+   /** The game passes on digits only while the phone asks for text. */
+   @Test
+   void theCalculatorAsksForDigits() {
+      assertFalse(this.phone.counts());
+      this.click("appcalc");
+      assertTrue(this.phone.counts());
+      assertFalse(this.phone.typing(), "K still closes the phone");
+      int[] empty = this.numbers();
+      this.phone.type("63");
+      this.look();
+      assertFalse(java.util.Arrays.equals(empty, this.numbers()), "the digits arrive");
+      this.phone.back();
+      this.look();
+      assertFalse(this.phone.counts());
+   }
+
+   private int[] numbers() {
+      int w = this.screen.getWidth();
+      int h = this.screen.getHeight() * 370 / 960;
+      return this.screen.getRGB(0, 0, w, h, null, 0, w);
+   }
+
    /** News from several chats at once have no chat, and once stopped the drawing of every banner. */
    @Test
    void aBannerForSeveralChatsOpensTheList() {

@@ -141,6 +141,11 @@ public interface Host {
    /** The picture a video shows now, or its first one. */
    BufferedImage frame(String id);
 
+   /** The name of the key that opens the phone and answers a call. */
+   default String key() {
+      return "K";
+   }
+
    default String version() {
       return "";
    }

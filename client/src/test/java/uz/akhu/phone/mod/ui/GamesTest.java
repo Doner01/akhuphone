@@ -29,6 +29,52 @@ class GamesTest {
       calc("999999999999*999999999999=*999999999999=*999999999999=bb+1=%n.5=");
    }
 
+   /** After % a digit was put behind the result, and a point behind a very big number stopped the calculator. */
+   @Test
+   void startsANewNumberAfterAResult() {
+      assertEquals("3", calc("50%3"));
+      assertEquals("0.7", calc("50%.7"));
+      assertEquals("401", calc("200+50%*2="));
+      assertEquals("7", calc("2+3=n7"));
+      assertEquals("-53", calc("5n3"));
+      assertEquals("-1.505", calc("1.50n5"));
+      assertEquals("-0.05", calc("0.0n5"));
+      assertEquals("5", calc("5nn"));
+      assertEquals("0", calc("0n"));
+      assertEquals("7", calc("5n.bb7"));
+      assertEquals("0.5", calc("999999999999*999999999999=n.5+0="));
+   }
+
+   @Test
+   void neverStops() {
+      Random random = new Random(5L);
+      Calc calc = new Calc();
+      for (int i = 0; i < 300_000; i++) {
+         calc.press("0123456789.+-*/=%nnb99999c".charAt(random.nextInt(i % 200 == 0 ? 26 : 25)));
+         assertNotNull(calc.show());
+         calc.before();
+         calc.stacks();
+      }
+   }
+
+   private static String stacks(String keys) {
+      Calc calc = new Calc();
+      keys.chars().forEach(c -> calc.press((char)c));
+      return java.util.Arrays.toString(calc.stacks());
+   }
+
+   @Test
+   void countsStacksAndShulkers() {
+      assertEquals("[0, 15, 40]", stacks("1000"));
+      assertEquals("[2, 3, 8]", stacks("3600+56="));
+      assertEquals("[1, 0, 0]", stacks("27*64="));
+      assertEquals("null", stacks("63"));
+      assertEquals("null", stacks("100n"));
+      assertEquals("null", stacks("100.5"));
+      assertEquals("null", stacks("5/0="));
+      assertEquals("null", stacks("999999999999"));
+   }
+
    @Test
    void snakeEatsGrowsAndDies() {
       Snake snake = new Snake(new Random(1L));

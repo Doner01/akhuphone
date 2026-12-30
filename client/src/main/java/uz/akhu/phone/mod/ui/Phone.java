@@ -334,6 +334,11 @@ public final class Phone {
       return this.focus && List.of("thread", "people", "note", "newgroup", "search", "forward", "newspost", "report").contains(this.view());
    }
 
+   /** The calculator takes digits from the keyboard, but unlike a text it leaves the other keys alone. */
+   public boolean counts() {
+      return this.view().equals("calc");
+   }
+
    public void note(String text) {
       this.note = Words.said(text);
       this.noteAt = clock.getAsLong();
@@ -580,7 +585,8 @@ public final class Phone {
          BufferedImage face = id.isEmpty() || opens(id) != null ? null : this.host.head(id.replace("@", ""));
          this.letters();
          boolean dark = this.dark();
-         String key = "" + dark + Ui.block + ring + id + name + (ring ? c.video() : this.news[2]) + System.identityHashCode(face);
+         String answer = Words.of("%s to answer", this.host.key());
+         String key = "" + dark + Ui.block + ring + id + name + (ring ? c.video() + answer : this.news[2]) + System.identityHashCode(face);
          if (key.equals(this.bannerKey)) {
             return this.banner;
          } else {
@@ -595,7 +601,7 @@ public final class Phone {
             double room = ring ? 332.0 : 480.0;
             Ui.text(g, Ui.fit(name, 2, 29.0, room), 116.0, 54.0, 2, 29.0, Ui.INK, 0);
             Ui.text(
-               g, Ui.fit(ring ? Words.of(c.video() ? "Video call" : "Voice call") + " · " + Words.of("K to answer") : Words.last(this.news[2]), 0, 22.5, room), 116.0, 84.0, 0, 22.5, Ui.GREY, 0
+               g, Ui.fit(ring ? Words.of(c.video() ? "Video call" : "Voice call") + " · " + answer : Words.last(this.news[2]), 0, 22.5, room), 116.0, 84.0, 0, 22.5, Ui.GREY, 0
             );
             if (ring) {
                Ui.fill(g, Ui.circle(491.0, 60.0, 33.0), Ui.RED);

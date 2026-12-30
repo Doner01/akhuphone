@@ -169,8 +169,21 @@ final class Apps {
          size -= 4.0;
       }
 
-      Ui.text(g, this.calc.before(), 508.0, 226.0, 0, 28.0, new Color(10000540), 2);
-      Ui.text(g, show, 508.0, 322.0, 0, size, Color.WHITE, 2);
+      Ui.text(g, this.calc.before(), 508.0, 212.0, 0, 28.0, new Color(10000540), 2);
+      Ui.text(g, show, 508.0, 308.0, 0, size, Color.WHITE, 2);
+      int[] stacks = this.calc.stacks();
+      if (stacks != null) {
+         String[] names = {"Shulkers", "Stacks", "Items"};
+         StringBuilder line = new StringBuilder();
+         for (int i = 0; i < 3; i++) {
+            if (stacks[i] > 0) {
+               line.append(line.isEmpty() ? "" : "  ·  ").append(Words.of(names[i])).append(' ').append(stacks[i]);
+            }
+         }
+
+         Ui.text(g, line.toString(), 508.0, 342.0, 0, 21.0, new Color(10000540), 2);
+      }
+
       String keys = "cn%/789*456-123+b0.=";
 
       for (int i = 0; i < keys.length(); i++) {

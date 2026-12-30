@@ -42,19 +42,23 @@ final class PhoneScreen extends Screen {
    private final App app;
    private final Glass glass;
    private final KeyMapping key;
+   private final KeyMapping side;
    private final Screen parent;
    private boolean walkLocked;
    private boolean rightHeld;
    private boolean looking;
    private boolean textInput;
    private boolean tabDown;
+   private boolean sideDown;
+   private boolean writing;
    private long window;
 
-   PhoneScreen(App var1, Glass var2, KeyMapping var3, Screen var4) {
+   PhoneScreen(App var1, Glass var2, KeyMapping var3, KeyMapping side, Screen var4) {
       super(Component.literal("Phone"));
       this.app = var1;
       this.glass = var2;
       this.key = var3;
+      this.side = side;
       this.parent = var4;
    }
 
@@ -99,6 +103,8 @@ final class PhoneScreen extends Screen {
       this.walkLocked = false;
       this.rightHeld = false;
       this.tabDown = false;
+      this.sideDown = false;
+      this.writing = false;
       this.setLooking(false);
       this.setTextInput(false);
       this.releaseMovement();
@@ -119,13 +125,13 @@ final class PhoneScreen extends Screen {
    private void sync() {
       this.setLooking(this.walking());
       boolean var1 = this.typing();
-      if (var1 != this.textInput) {
-         if (var1) {
-            this.releaseMovement();
-         }
-
-         this.setTextInput(var1);
+      if (var1 && !this.writing) {
+         this.releaseMovement();
       }
+
+      this.writing = var1;
+      // Without text input the game passes on no digits either.
+      this.setTextInput(var1 || !this.walking() && this.app.counts());
    }
 
    private void setLooking(boolean var1) {
@@ -362,6 +368,14 @@ final class PhoneScreen extends Screen {
          return true;
       } else if (this.movement(var1, true)) {
          return true;
+      } else if (this.side.matches(var1) && !this.key.matches(var1) && !this.typing()) {
+         if (!this.sideDown) {
+            this.sideDown = true;
+            boolean walks = this.walking();
+            this.app.run(() -> this.app.set("place", Glass.next(this.app.get("place", "middle"), walks)));
+         }
+
+         return true;
       } else if (var1.key() != 41 && (!this.key.matches(var1) || this.typing())) {
          if (this.walking()) {
             return true;
@@ -399,6 +413,10 @@ final class PhoneScreen extends Screen {
    }
 
    public boolean keyReleased(KeyEvent var1) {
+      if (this.side.matches(var1)) {
+         this.sideDown = false;
+      }
+
       if (var1.key() == 43) {
          this.tabDown = false;
          return true;

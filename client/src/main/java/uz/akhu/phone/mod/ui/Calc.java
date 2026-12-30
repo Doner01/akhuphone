@@ -11,6 +11,8 @@ final class Calc {
    private BigDecimal left;
    private char op;
    private boolean fresh = true;
+   /** The number was worked out by a key, so the next digit starts a new one, but it still counts as the second number. */
+   private boolean done;
    private boolean bad;
 
    String show() {
@@ -20,6 +22,16 @@ final class Calc {
    /** The first number and what will be done with it, or an empty text. */
    String before() {
       return this.left == null ? "" : text(this.left) + " " + sign(this.op);
+   }
+
+   /** How many full shulker boxes, stacks and single items a whole number of items makes, or null when that says nothing new. */
+   int[] stacks() {
+      if (this.bad || !this.show.matches("\\d{2,9}")) {
+         return null;
+      }
+
+      int n = Integer.parseInt(this.show);
+      return n < 64 ? null : new int[]{n / 1728, n % 1728 / 64, n % 64};
    }
 
    static String sign(char op) {
@@ -38,7 +50,7 @@ final class Calc {
 
       switch (key) {
          case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> {
-            if (this.fresh || this.show.equals("0")) {
+            if (this.fresh || this.done || this.show.equals("0")) {
                this.show = "";
             }
 
@@ -47,10 +59,12 @@ final class Calc {
             }
 
             this.fresh = false;
+            this.done = false;
          }
          case '.' -> {
-            this.show = this.fresh ? "0." : (this.show.contains(".") ? this.show : this.show + ".");
+            this.show = this.fresh || this.done ? "0." : (this.show.contains(".") ? this.show : this.show + ".");
             this.fresh = false;
+            this.done = false;
          }
          case '+', '-', '*', '/' -> {
             if (this.left != null && !this.fresh) {
@@ -61,6 +75,7 @@ final class Calc {
                this.left = new BigDecimal(this.show);
                this.op = key;
                this.fresh = true;
+               this.done = false;
             }
          }
          case '=' -> {
@@ -68,29 +83,43 @@ final class Calc {
                this.count();
                this.left = null;
                this.fresh = true;
+               this.done = false;
             }
          }
-         case '%' -> this.put(new BigDecimal(this.show).movePointLeft(2));
-         case 'n' -> this.put(new BigDecimal(this.show).negate());
+         case '%' -> {
+            this.show = text(new BigDecimal(this.show).movePointLeft(2));
+            this.fresh = false;
+            this.done = true;
+         }
+         case 'n' -> {
+            // A number that is still being typed keeps its last zeros and its point.
+            if (!this.show.equals("0")) {
+               this.show = this.show.startsWith("-") ? this.show.substring(1) : "-" + this.show;
+            }
+
+            this.done = this.done || this.fresh;
+            this.fresh = false;
+         }
          case 'b' -> {
             boolean last = this.fresh || this.show.length() <= 1 || this.show.length() == 2 && this.show.startsWith("-") || this.show.contains("E");
             this.show = last ? "0" : this.show.substring(0, this.show.length() - 1);
+            if (this.show.equals("-0")) {
+               this.show = "0";
+            }
+
             this.fresh = false;
+            this.done = false;
          }
          case 'c' -> {
             this.show = "0";
             this.left = null;
             this.fresh = true;
+            this.done = false;
             this.bad = false;
          }
          default -> {
          }
       }
-   }
-
-   private void put(BigDecimal value) {
-      this.show = text(value);
-      this.fresh = false;
    }
 
    private void count() {

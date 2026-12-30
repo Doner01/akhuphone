@@ -23,16 +23,17 @@ AuthMe is optional: with it, the phone waits until the player has logged in. Meg
 
 ## Using it
 
-Press **K** to open the phone. K also answers a call that is ringing. The key can be changed in Options > Controls > Key Binds. When another mod uses the same key, the phone says so in the chat.
+Press **K** to open the phone. K also answers a call that is ringing. The keys can be changed in Options > Controls > Key Binds. When another mod uses the same key, the phone says so in the chat.
 
 | Key | With the phone open |
 | --- | --- |
 | Tab | Walk and look around, the phone moves aside. Tab again to use it |
 | Right mouse button | The same while it is held |
+| J | Move the phone: right, left, middle. While you walk: the other side |
 | R | Turn the phone on its side: in the camera, in photos and videos, in calls |
 | Arrow keys | Games |
 
-During a call you can close the phone and it stays small on the left. Press **J** to move it to the right, away from the chat, and J again to move it back. The same switch is in Settings > Calls. This key can be changed too.
+During a call you can close the phone and it stays small on the left. Press **J** to move it to the right, away from the chat, and J again to move it back. The same switch is in Settings > Calls.
 
 The camera has the game view, a selfie view and a webcam, zoom from 0.5 to 4, six filters, a timer, a grid, and video up to 15 seconds. Filters are used in video calls too. Photos can be saved to the screenshots folder.
 
@@ -48,6 +49,8 @@ In a chat:
 - Point at your own message to delete it for everybody.
 - In Messages, point at a chat and click the star to keep it at the top.
 - The people button in Messages makes a group of up to 20 players. Click the name of a group to add players or to leave. New members see only what is written after they join.
+
+The calculator takes digits from the keyboard too. From 64 up it also shows the number as shulker boxes, stacks and items.
 
 Games use the arrow keys or drags with the mouse. Closing the phone pauses them.
 

@@ -69,6 +69,7 @@ final class App implements Host {
    private double zoom = 1.0;
    private volatile boolean typing;
    private volatile boolean plays;
+   private volatile boolean counts;
    private volatile boolean ringing;
    private volatile boolean small;
    private boolean home;
@@ -204,6 +205,10 @@ final class App implements Host {
       return this.plays;
    }
 
+   boolean counts() {
+      return this.counts;
+   }
+
    boolean typing() {
       return this.typing;
    }
@@ -322,6 +327,7 @@ final class App implements Host {
 
          this.typing = this.phone.typing();
          this.plays = this.phone.plays();
+         this.counts = this.phone.counts();
          this.glass.banner(this.phone.banner());
       } finally {
          // One bad picture must not freeze the phone.
@@ -1846,6 +1852,11 @@ final class App implements Host {
    }
 
    @Override
+   public String key() {
+      return this.game.key();
+   }
+
+   @Override
    public void sound(String name) {
       if (this.get("sound", "on").equals("on")) {
          this.game.sound(name);
@@ -1893,6 +1904,10 @@ final class App implements Host {
 
       default String version() {
          return "";
+      }
+
+      default String key() {
+         return "K";
       }
 
       /** Opens the microphone for a recording, or closes it. */

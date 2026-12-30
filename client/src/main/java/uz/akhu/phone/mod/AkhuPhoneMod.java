@@ -113,6 +113,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       return version("akhuphone");
    }
 
+   @Override
+   public String key() {
+      return this.key == null ? "K" : this.key.getTranslatedKeyMessage().getString();
+   }
+
    /** Looks for a new version in the background, unless the player has switched that off. */
    private void update() {
       if (this.jar() == null || !this.app.get("update", "on").equals("on")) {
@@ -210,7 +215,8 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          this.shots.quit();
          this.voice.quit();
          Path fresh = this.fresh;
-         if (fresh != null) {
+         // The player may have switched this off after the new version was here.
+         if (fresh != null && this.app.get("update", "on").equals("on")) {
             try {
                Updater.later(ProcessHandle.current().pid(), this.jar(), fresh);
             } catch (IOException e) {
@@ -231,7 +237,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
                         && !(on.getFocused() instanceof EditBox)
                         && this.game.gui.screen() == on
                         && (on instanceof TitleScreen || on instanceof PauseScreen || on instanceof JoinMultiplayerScreen)) {
-                        this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, on));
+                        this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, this.side, on));
                      }
                   }
                )
@@ -310,7 +316,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    public void open() {
       this.game.execute(() -> {
          if (this.game.gui.screen() == null) {
-            this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, null));
+            this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, this.side, null));
          }
       });
    }
@@ -652,7 +658,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    public static void drawSign(GuiGraphicsExtractor g) {
       if (mod != null && mod.app != null) {
          mod.sway();
-         mod.glass.draw(g, mod.app.shown(), mod.app.small(), mod.app.get("side", "off").equals("on"));
+         mod.glass.draw(g, mod.app.shown(), mod.app.small(), mod.app.get("side", "off").equals("on"), mod.app.get("place", "middle"));
          mod.glass
             .marks(g, mod.webcam.on() || mod.webcam.open(), mod.voice.open() && !mod.app.shown(), mod.webcam.preview(), mod.app.shown() || mod.app.small());
       }
