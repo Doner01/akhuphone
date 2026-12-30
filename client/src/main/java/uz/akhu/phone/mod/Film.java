@@ -13,6 +13,8 @@ final class Film {
    private static final int BIGGEST = 28000;
    private static final int[] WIDTHS = new int[]{540, 480, 360, 270, 216};
    private static final double FASTEST = 900000.0;
+   /** More pictures a second only make every single one worse. */
+   private static final double RATE = 30.0;
    private static final double SLOWEST = 50000.0;
    private static final byte[] GOT_IT = new byte[]{1};
    private final Consumer<byte[]> send;
@@ -78,6 +80,11 @@ final class Film {
             this.send.accept(new byte[0]);
          }
       }
+   }
+
+   /** Whether the pictures go to somebody in a call. */
+   synchronized boolean live() {
+      return this.live;
    }
 
    synchronized void live(boolean yes) {
@@ -163,7 +170,12 @@ final class Film {
          boolean wide = image.getWidth() > image.getHeight();
          int across = wide ? width * 16 / 9 : width;
          int down = wide ? width : width * 16 / 9;
-         data = Pictures.jpeg(across == image.getWidth() ? image : Pictures.scale(image, across, down), how);
+         BufferedImage fit = across == image.getWidth() ? image : Pictures.scale(image, across, down);
+         data = Pictures.jpeg(fit, how);
+         if (data.length > BIGGEST) {
+            // A sudden view full of details: a rougher picture is better than a missing one.
+            data = Pictures.jpeg(fit, how * 0.4F);
+         }
       } catch (IOException var11) {
          AkhuPhoneMod.LOG.debug("Video", var11);
          return;
@@ -173,30 +185,24 @@ final class Film {
          this.learn(data.length);
          if (this.cam == shot.by() && this.live && data.length <= BIGGEST) {
             long now = System.currentTimeMillis();
-            this.next = Math.max(this.next, now - 20L) + (long)(data.length * 1000 / this.budget);
+            this.next = Math.max(this.next, now - 20L) + (long)Math.max(1000.0 / RATE, data.length * 1000 / this.budget);
             this.waiting.add(now);
             this.send.accept(data);
          }
       }
    }
 
+   /** Chooses how fine the next picture is, from the size of this one. */
    private void learn(int size) {
-      double aim = Math.min(26000.0, this.budget / 50.0);
-      if (size > aim) {
-         this.quality -= size > aim * 1.5 ? 0.12F : 0.04F;
-      } else if (size < aim * 0.85) {
-         this.quality += 0.02F;
-      }
-
-      if (this.quality < 0.4F && this.step < WIDTHS.length - 1) {
+      double aim = Math.min(26000.0, this.budget / RATE);
+      this.quality = Math.clamp(this.quality * (float)Math.pow(aim / size, 0.35), 0.15F, 0.93F);
+      if (this.quality < 0.3F && this.step < WIDTHS.length - 1) {
          this.step++;
-         this.quality = 0.6F;
-      } else if (this.quality > 0.7F && this.step > 0) {
+         this.quality = 0.45F;
+      } else if (this.quality > 0.78F && this.step > 0) {
          this.step--;
          this.quality = 0.5F;
       }
-
-      this.quality = Math.clamp(this.quality, 0.15F, 0.9F);
    }
 
    private void slower() {

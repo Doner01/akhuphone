@@ -18,9 +18,9 @@ final class Recorder {
    /** 30 pictures a second. */
    private static final double EVERY = 1000.0 / 30.0;
    /** What one picture may take, so that 15 seconds stay small enough to send. */
-   private static final int EACH = 11000;
-   private static final int LONG = 640;
-   private static final int SHORT = 360;
+   private static final int EACH = 12500;
+   private static final int LONG = 960;
+   private static final int SHORT = 540;
    private final ExecutorService packer = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "AkhuPhone recording");
       t.setDaemon(true);
@@ -93,7 +93,9 @@ final class Recorder {
 
       try {
          boolean wide = image.getWidth() > image.getHeight();
-         data = Pictures.jpeg(Pictures.scale(image, wide ? LONG : SHORT, wide ? SHORT : LONG), how);
+         int w = wide ? LONG : SHORT;
+         int h = wide ? SHORT : LONG;
+         data = Pictures.jpeg(image.getWidth() == w && image.getHeight() == h ? image : Pictures.scale(image, w, h), how);
       } catch (IOException | RuntimeException e) {
          AkhuPhoneMod.LOG.debug("Recording", e);
       }
@@ -102,11 +104,17 @@ final class Recorder {
          if (take == this.take) {
             this.packing--;
             if (data != null) {
-               this.quality = Math.clamp(this.quality * (float)Math.pow((double)EACH / data.length, 0.35), 0.08F, 0.72F);
+               this.quality = Math.clamp(this.quality * (float)Math.pow(this.aim(time) / data.length, 0.35), 0.08F, 0.9F);
                this.add(false, time, data);
             }
          }
       }
+   }
+
+   /** What the next picture may take. After big ones the rest gets smaller, so that all 15 seconds fit. */
+   private double aim(int time) {
+      double left = Clip.BIGGEST - 220000.0 - this.size;
+      return Math.clamp(left / Math.max(1.0, (VIDEO - time) / EVERY), 3000.0, EACH);
    }
 
    synchronized void voice(byte[] packet) {

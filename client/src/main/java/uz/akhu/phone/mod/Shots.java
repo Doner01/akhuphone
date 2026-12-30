@@ -6,14 +6,15 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice.MappedView;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -31,6 +32,7 @@ final class Shots {
    static float near = Selfie.FAR;
    private final Minecraft game;
    private final BiConsumer<Host.Cam, BufferedImage> film;
+   private final BooleanSupplier live;
    private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "AkhuPhone camera");
       t.setDaemon(true);
@@ -51,9 +53,10 @@ final class Shots {
    private long cost;
    private long lastDraw;
 
-   Shots(Minecraft game, BiConsumer<Host.Cam, BufferedImage> film) {
+   Shots(Minecraft game, BiConsumer<Host.Cam, BufferedImage> film, BooleanSupplier live) {
       this.game = game;
       this.film = film;
+      this.live = live;
    }
 
    void cam(Host.Cam to) {
@@ -153,7 +156,8 @@ final class Shots {
          long start = System.nanoTime();
          // keep the average rate even when game frames do not line up with camera frames
          // An extra picture costs as much as a frame of the game, so 30 a second are enough.
-         this.next = Math.max(this.next + (extra ? Math.max(this.step, 33_333_333L) : this.step), start);
+         // A call sends no more than that either.
+         this.next = Math.max(this.next + (extra || this.live.getAsBoolean() ? Math.max(this.step, 33_333_333L) : this.step), start);
 
          try {
             this.copy(screen);
@@ -286,29 +290,68 @@ final class Shots {
       return w > h ? Pictures.scale(whole, 1600, 900) : Pictures.scale(whole, 900, 1600);
    }
 
+   /** A picture of the camera. Every pixel of the game counts for as much as it covers, so fine patterns do not flicker. */
    static BufferedImage shrink(ByteBuffer data, int w, int h, int toW, int toH) {
       BufferedImage image = new BufferedImage(toW, toH, 1);
-      int[] out = ((DataBufferInt)image.getRaster().getDataBuffer()).getData();
-      int[][] rows = new int[][]{new int[w], new int[w]};
-      IntBuffer from = data.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+      int[] out = Pictures.pixels(image);
+      // Sixteenths of a pixel: where every new pixel starts and how much of the first and last old one it covers.
+      int[] from = new int[toW];
+      int[] first = new int[toW];
+      int[] last = new int[toW];
+      int[] more = new int[toW];
+      float[] part = new float[toW];
+      for (int x = 0; x < toW; x++) {
+         int a = x * w * 16 / toW;
+         int b = Math.max(a + 1, (x + 1) * w * 16 / toW);
+         from[x] = a >> 4;
+         more[x] = (b - 1 >> 4) - from[x];
+         first[x] = more[x] == 0 ? b - a : 16 - (a & 15);
+         last[x] = b - (b - 1 >> 4 << 4);
+         part[x] = 1.0F / (b - a);
+      }
 
+      IntBuffer pixels = data.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+      int[] row = new int[w];
+      int[] red = new int[toW];
+      int[] green = new int[toW];
+      int[] blue = new int[toW];
       for (int y = 0; y < toH; y++) {
-         for (int j = 0; j < 2; j++) {
-            from.get((h - 1 - (y * 2 + j) * h / (toH * 2)) * w, rows[j]);
+         int a = y * h * 16 / toH;
+         int b = Math.max(a + 1, (y + 1) * h * 16 / toH);
+         Arrays.fill(red, 0);
+         Arrays.fill(green, 0);
+         Arrays.fill(blue, 0);
+         for (int line = a >> 4; line <= b - 1 >> 4; line++) {
+            int high = Math.min(b, line + 1 << 4) - Math.max(a, line << 4);
+            pixels.get((h - 1 - line) * w, row);
+            for (int x = 0; x < toW; x++) {
+               int at = from[x];
+               int end = at + more[x];
+               int c = row[at];
+               int rb = (c & 0xFF00FF) * first[x];
+               int g = (c >> 8 & 255) * first[x];
+               if (end > at) {
+                  while (++at < end) {
+                     c = row[at];
+                     rb += (c & 0xFF00FF) << 4;
+                     g += (c >> 8 & 255) << 4;
+                  }
+
+                  c = row[end];
+                  rb += (c & 0xFF00FF) * last[x];
+                  g += (c >> 8 & 255) * last[x];
+               }
+
+               red[x] += (rb & 65535) * high;
+               green[x] += g * high;
+               blue[x] += (rb >>> 16) * high;
+            }
          }
 
+         float down = 1.0F / (b - a);
          for (int x = 0; x < toW; x++) {
-            int a = x * 2 * w / (toW * 2);
-            int b = (x * 2 + 1) * w / (toW * 2);
-            int rb = 0;
-            int g = 0;
-
-            for (int[] row : rows) {
-               rb += (row[a] & 16711935) + (row[b] & 16711935);
-               g += (row[a] >> 8 & 0xFF) + (row[b] >> 8 & 0xFF);
-            }
-
-            out[y * toW + x] = (rb >> 2 & 0xFF) << 16 | g >> 2 << 8 | rb >> 18 & 0xFF;
+            float k = down * part[x];
+            out[y * toW + x] = (int)(red[x] * k + 0.5F) << 16 | (int)(green[x] * k + 0.5F) << 8 | (int)(blue[x] * k + 0.5F);
          }
       }
 

@@ -12,6 +12,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
@@ -62,6 +63,11 @@ final class Pictures {
          ImageWriteParam how = writer.getDefaultWriteParam();
          how.setCompressionMode(2);
          how.setCompressionQuality(quality);
+         if (how instanceof JPEGImageWriteParam jpeg) {
+            // The same picture in fewer bytes, and every reader understands it.
+            jpeg.setOptimizeHuffmanTables(true);
+         }
+
          writer.setOutput(stream);
          writer.write(null, new IIOImage(image, null, null), how);
       } finally {

@@ -152,7 +152,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       URI relay = this.settings();
       this.film = new Film(data -> this.send(Bytes.VIDEO, data));
       this.glass = new Glass(this.film);
-      this.shots = new Shots(this.game, this.film::picture);
+      this.shots = new Shots(this.game, this.film::picture, this.film::live);
       this.webcam = new Webcam(
          () -> SdlCamera.open(this.cameraName), this.game, image -> this.film.picture(Host.Cam.WEBCAM, image), text -> this.app.webcamGone(text)
       );

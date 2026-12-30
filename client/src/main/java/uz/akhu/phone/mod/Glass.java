@@ -512,6 +512,8 @@ final class Glass {
       private final ReentrantLock lock = new ReentrantLock();
       private final String name;
       private ByteBuffer data;
+      private int[][] levels;
+      private int wide;
       private int w;
       private int h;
       private volatile boolean fresh;
@@ -527,57 +529,74 @@ final class Glass {
          if (image != this.last || again) {
             this.last = image;
             if (image != null) {
-               int width = image.getWidth();
-               int height = image.getHeight();
-               int[][] levels = new int[3][];
-               int[] from = Pictures.pixels(image);
-               int solid = image.getColorModel().hasAlpha() ? 0 : -16777216;
-               int[] first = new int[width * height];
-
-               for (int i = 0; i < first.length; i++) {
-                  int c = from[i] | solid;
-                  first[i] = c & -16711936 | c >> 16 & 0xFF | (c & 0xFF) << 16;
-               }
-
-               levels[0] = first;
-
-               for (int l = 1; l < 3; l++) {
-                  levels[l] = half(levels[l - 1], width >> l - 1, height >> l - 1);
-               }
-
-               this.lock.lock();
-
-               try {
-                  int size = 0;
-
-                  for (int[] level : levels) {
-                     size += level.length * 4;
-                  }
-
-                  if (this.data == null || this.data.capacity() != size) {
-                     this.data = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
-                  }
-
-                  IntBuffer out = this.data.asIntBuffer();
-
-                  for (int[] level : levels) {
-                     out.put(level);
-                  }
-
-                  this.w = width;
-                  this.h = height;
-                  this.fresh = true;
-               } finally {
-                  this.lock.unlock();
-               }
+               this.fill(image);
             }
          }
       }
 
-      private static int[] half(int[] from, int w, int h) {
+      /** The arrays are kept for the next picture, and a picture that did not change is not sent to the graphics card again. */
+      private synchronized void fill(BufferedImage image) {
+         int width = image.getWidth();
+         int height = image.getHeight();
+         int[] from = Pictures.pixels(image);
+         int solid = image.getColorModel().hasAlpha() ? 0 : -16777216;
+         boolean same = this.levels != null && this.wide == width && this.levels[0].length == width * height;
+         if (!same) {
+            this.levels = new int[MIPS][];
+            for (int l = 0; l < MIPS; l++) {
+               this.levels[l] = new int[(width >> l) * (height >> l)];
+            }
+
+            this.wide = width;
+         }
+
+         int[] first = this.levels[0];
+         int changed = 0;
+         for (int i = 0; i < first.length; i++) {
+            int c = from[i] | solid;
+            int now = c & -16711936 | c >> 16 & 0xFF | (c & 0xFF) << 16;
+            changed |= now ^ first[i];
+            first[i] = now;
+         }
+
+         if (same && changed == 0 && (this.fresh || this.view != null)) {
+            return;
+         }
+
+         for (int l = 1; l < MIPS; l++) {
+            half(this.levels[l - 1], width >> l - 1, height >> l - 1, this.levels[l]);
+         }
+
+         this.lock.lock();
+
+         try {
+            int size = 0;
+
+            for (int[] level : this.levels) {
+               size += level.length * 4;
+            }
+
+            if (this.data == null || this.data.capacity() != size) {
+               this.data = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
+            }
+
+            IntBuffer out = this.data.asIntBuffer();
+
+            for (int[] level : this.levels) {
+               out.put(level);
+            }
+
+            this.w = width;
+            this.h = height;
+            this.fresh = true;
+         } finally {
+            this.lock.unlock();
+         }
+      }
+
+      private static void half(int[] from, int w, int h, int[] to) {
          int toW = w / 2;
          int toH = h / 2;
-         int[] to = new int[toW * toH];
 
          for (int y = 0; y < toH; y++) {
             for (int x = 0; x < toW; x++) {
@@ -592,7 +611,6 @@ final class Glass {
             }
          }
 
-         return to;
       }
 
       TextureSetup view() {
