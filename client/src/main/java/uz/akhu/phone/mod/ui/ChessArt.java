@@ -54,31 +54,40 @@ final class ChessArt {
          BufferedImage image = images.get(scale);
          if (image == null) {
             if (images.size() >= 2) images.clear();
-            image = new BufferedImage((int)Math.ceil(504 * scale), (int)Math.ceil(512 * scale), BufferedImage.TYPE_INT_ARGB_PRE);
-            Graphics2D g = image.createGraphics(); quality(g); g.scale(scale, scale); g.translate(-18, -232);
+            image = new BufferedImage((int)Math.ceil(ChessLayout.SCENE_WIDTH * scale), (int)Math.ceil(ChessLayout.SCENE_HEIGHT * scale), BufferedImage.TYPE_INT_ARGB_PRE);
+            Graphics2D g = image.createGraphics(); quality(g); g.scale(scale, scale); g.translate(-ChessLayout.SCENE_X, -ChessLayout.SCENE_Y);
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             board(g);
             for (int row = 0; row < 8; row++) for (int col = 0; col < 8; col++) {
                int file = white ? col : 7 - col, rank = white ? 7 - row : row;
                String square = "" + (char)('a' + file) + (char)('1' + rank);
-               double x = 30 + col * 60, y = 244 + row * 60;
+               double x = ChessLayout.x(col), y = ChessLayout.y(row), half = ChessLayout.CELL / 2.0;
                if (selected.equals(square)) selected(g, x, y);
                char piece = board.charAt(file + rank * 8);
-               if (piece != '.') piece(g, piece, x + 30, y + 30);
+               if (piece != '.') {
+                  Graphics2D fitted = (Graphics2D)g.create();
+                  fitted.translate(x + half, y + half); fitted.scale(ChessLayout.CELL / 60.0, ChessLayout.CELL / 60.0);
+                  piece(fitted, piece, 0, 0); fitted.dispose();
+               }
                if (!selected.isEmpty() && legal.stream().anyMatch(move -> move.startsWith(selected + square))) {
-                  target(g, x + 30, y + 30, piece != '.');
+                  target(g, x + half, y + half, piece != '.');
                }
             }
             g.dispose(); images.put(scale, image);
          }
-         AffineTransform transform = AffineTransform.getTranslateInstance(18, 232);
+         AffineTransform transform = AffineTransform.getTranslateInstance(ChessLayout.SCENE_X, ChessLayout.SCENE_Y);
          transform.scale(1.0 / scale, 1.0 / scale);
          original.drawImage(image, transform, null);
       }
    }
 
    static void board(Graphics2D g) {
-      g.drawImage(BOARD, 18, 232, 504, 512, null);
+      // The artwork keeps its native material geometry; fit it to the shared playable grid.
+      AffineTransform transform = AffineTransform.getTranslateInstance(ChessLayout.BOARD_X, ChessLayout.BOARD_Y);
+      transform.scale(ChessLayout.CELL / 60.0, ChessLayout.CELL / 60.0);
+      transform.translate(18 - 30, 232 - 244);
+      transform.scale(.5, .5);
+      g.drawImage(BOARD, transform, null);
    }
 
    static void piece(Graphics2D g, char piece, double x, double y) {
@@ -92,10 +101,10 @@ final class ChessArt {
    static void selected(Graphics2D original, double x, double y) {
       Graphics2D g = (Graphics2D)original.create();
       try {
-         g.setPaint(new GradientPaint((float)x, (float)y, new Color(0xF5D77D), (float)x, (float)y + 60, new Color(0xD7AE47)));
-         g.fill(new Rectangle2D.Double(x, y, 60, 60));
+         g.setPaint(new GradientPaint((float)x, (float)y, new Color(0xF5D77D), (float)x, (float)y + ChessLayout.CELL, new Color(0xD7AE47)));
+         g.fill(new Rectangle2D.Double(x, y, ChessLayout.CELL, ChessLayout.CELL));
          g.setColor(new Color(0xFFF0B1)); g.setStroke(new BasicStroke(2));
-         g.draw(new Rectangle2D.Double(x + 1, y + 1, 58, 58));
+         g.draw(new Rectangle2D.Double(x + 1, y + 1, ChessLayout.CELL - 2, ChessLayout.CELL - 2));
       } finally { g.dispose(); }
    }
 

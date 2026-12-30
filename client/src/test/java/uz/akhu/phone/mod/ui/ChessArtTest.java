@@ -54,7 +54,8 @@ class ChessArtTest {
       for (int y = 0; y < 60; y++) for (int x = 0; x < 60; x++) assertEquals(first.getRGB(x, y), second.getRGB(x, y));
       BufferedImage image = new BufferedImage(540, 960, BufferedImage.TYPE_INT_ARGB);
       Graphics2D g = image.createGraphics(); ChessArt.board(g); g.dispose();
-      assertTrue(light(image.getRGB(60, 274)) - light(image.getRGB(120, 274)) > 65);
+      int y = (int)ChessLayout.centerY(0);
+      assertTrue(light(image.getRGB((int)ChessLayout.centerX(0), y)) - light(image.getRGB((int)ChessLayout.centerX(1), y)) > 65);
    }
 
    @Test void sceneInvalidatesForSelectionMovesOrientationAndPixelSize() {
@@ -63,14 +64,15 @@ class ChessArtTest {
       BufferedImage image = new BufferedImage(540, 960, BufferedImage.TYPE_INT_ARGB);
       Graphics2D g = image.createGraphics();
       scene.draw(g, board, true, "", List.of("e2e3", "e2e4"));
-      int before = image.getRGB(300, 574);
+      int targetX = (int)ChessLayout.centerX(4), targetY = (int)ChessLayout.centerY(5);
+      int before = image.getRGB(targetX, targetY);
       scene.draw(g, board, true, "e2", List.of("e2e3", "e2e4"));
-      assertNotEquals(before, image.getRGB(300, 574), "new target is visible, not a stale scene");
-      int selected = image.getRGB(300, 574);
+      assertNotEquals(before, image.getRGB(targetX, targetY), "new target is visible, not a stale scene");
+      int selected = image.getRGB(targetX, targetY);
       scene.draw(g, board, true, "e2", List.of("e2e4"));
-      assertNotEquals(selected, image.getRGB(300, 574), "changed legal targets invalidate the cache");
+      assertNotEquals(selected, image.getRGB(targetX, targetY), "changed legal targets invalidate the cache");
       scene.draw(g, board, false, "", List.of());
-      assertTrue(light(image.getRGB(60, 274)) > 150, "White's pieces are at the top when playing Black");
+      assertTrue(light(image.getRGB((int)ChessLayout.centerX(0), (int)ChessLayout.centerY(0))) > 150, "White's pieces are at the top when playing Black");
       g.scale(.5, .5); scene.draw(g, board, true, "", List.of()); g.dispose();
    }
 }
