@@ -78,7 +78,7 @@ class ClipTest {
       System.out.printf("Recording: %.1f pictures a second, longest gap %d ms, %d KB for 15 s, camera waited %.1f ms%n", fps, gap, data.length / 1024 * 15000L / clip.length, slowest / 1e6);
       assertTrue(fps > 24.0, "only " + fps + " a second");
       assertTrue(data.length * 15000L / clip.length < Clip.BIGGEST, "15 seconds have to fit");
-      assertEquals(640, clip.first().getHeight());
+      assertEquals(960, clip.first().getHeight());
    }
 
    /** A picture with as much in it as a forest. */

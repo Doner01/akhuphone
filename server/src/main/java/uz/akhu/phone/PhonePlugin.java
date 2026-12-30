@@ -92,6 +92,8 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
    private AppChannel app;
    private Groups groups;
    private Friends friends;
+   private MapLocations locations;
+   private Features features;
    private Predicate<Player> loggedIn = var0 -> true;
 
    public void onEnable() {
@@ -127,6 +129,8 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
       this.app = new AppChannel(this);
       this.groups = new Groups(this);
       this.friends = new Friends(this);
+      this.locations = new MapLocations(this, this.getDataFolder().toPath());
+      this.features = new Features(this, this.getDataFolder().toPath());
       this.findAuthMe();
       NamespacedKey var1 = new NamespacedKey(this, "phone");
       Bukkit.removeRecipe(var1);
@@ -266,6 +270,14 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
 
    Friends friends() {
       return this.friends;
+   }
+
+   MapLocations locations() {
+      return this.locations;
+   }
+
+   Features features() {
+      return this.features;
    }
 
    Groups groups() {
@@ -410,7 +422,12 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
    }
 
    /** Sends a message. Returns null, or the reason why it was not sent. */
-   String send(UUID var1, String var2, UUID var3, char var4, String var5) {
+   String send(UUID from, String name, UUID to, char kind, String text) {
+      return this.send(from, name, to, kind, text, 0L, false);
+   }
+
+   /** The same for an answer to another message of this chat, or for a forwarded message. */
+   String send(UUID var1, String var2, UUID var3, char var4, String var5, long replyTo, boolean forwarded) {
       String var6 = var5.replaceAll("[[\\p{Cc}\\p{Cf}§]&&[^\\x{200D}]]", " ").strip();
       var6 = var6.codePointCount(0, var6.length()) > 200 ? var6.substring(0, var6.offsetByCodePoints(0, 200)) : var6;
       String why = this.refusal(var1, var3);
@@ -419,7 +436,7 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
       }
 
       if (!var6.isEmpty() && !var3.equals(var1)) {
-         Store.Message var7 = this.store.add(var3, var1, var4, var6);
+         Store.Message var7 = this.store.add(var3, var1, var4, var6, replyTo, forwarded);
          Echo.to(this.app, var1, var3, var7);
          if (Bukkit.getPlayer(var1) != null) {
             this.phone(var1).arrived(var3);

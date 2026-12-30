@@ -51,6 +51,7 @@ final class FriendPages {
    void bars(Graphics2D g) {
       if (this.phone.scroll > 90.0) {
          Ui.fill(g, new Rectangle(0, 0, 540, 134), Ui.PAPER);
+         this.phone.hangs(g, 134);
          this.phone.status(g, Ui.INK);
          this.phone.button(g, "back", "back", 42.0, 98.0, 24.0, Ui.SOFT, Ui.BLUE, () -> this.phone.back());
       } else {
@@ -63,7 +64,12 @@ final class FriendPages {
 
    private void tile(Graphics2D g, String id, String icon, String label, double x, double y, boolean on, Runnable act) {
       int s = this.phone.hot(id, x, y, 156.0, 92.0, () -> this.phone.click(act));
-      Ui.fill(g, Ui.round(x, y, 156.0, 92.0, 24.0), Ui.CARD);
+      if (s == 2) {
+         Ui.sink(g, Ui.round(x, y, 156.0, 92.0, 24.0), Ui.CARD);
+      } else {
+         Ui.raise(g, Ui.round(x, y, 156.0, 92.0, 24.0), Ui.CARD, 3.0);
+      }
+
       if (s > 0) {
          Ui.fill(g, Ui.round(x, y, 156.0, 92.0, 24.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
       }
@@ -79,7 +85,7 @@ final class FriendPages {
          Ui.fill(g, Ui.round(28.0, y + 4.0, 484.0, 60.0, 20.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
       }
 
-      Ui.asIs(() -> Ui.fill(g, Ui.round(42.0, y + 15.0, 38.0, 38.0, 11.0), c));
+      Ui.asIs(() -> Ui.raise(g, Ui.round(42.0, y + 15.0, 38.0, 38.0, 11.0), c, 1.6));
       Icons.draw(g, icon, 61.0, y + 34.0, 24.0, Color.WHITE);
       Ui.text(g, Ui.fit(Words.of(label), 1, 22.0, 390.0), 98.0, y + 42.0, 1, 22.0, ink, 0);
       if (line) {
@@ -88,7 +94,7 @@ final class FriendPages {
    }
 
    static void card(Graphics2D g, double y, double h) {
-      Ui.fill(g, Ui.round(24.0, y, 492.0, h, 26.0), Ui.CARD);
+      Ui.raise(g, Ui.round(24.0, y, 492.0, h, 26.0), Ui.CARD, 3.0);
    }
 
    void profile(Graphics2D g) {
@@ -136,8 +142,14 @@ final class FriendPages {
          y += 178.0;
       }
 
+      if (friend && !blocked) {
+         card(g, y, 68.0);
+         this.row(g, "profilechess", "games", Ui.BLUE, ChessWords.t("Chess"), Ui.BLUE, y, false, () -> this.phone.go("chess", id, "push"));
+         y += 88.0;
+      }
+
       boolean asks = !blocked && Host.Friends.has(all.requests(), id);
-      card(g, y, asks ? 204.0 : 136.0);
+      card(g, y, asks ? 272.0 : 204.0);
       if (blocked) {
          this.row(g, "unblock", "check", Ui.BLUE, "Unblock", Ui.BLUE, y, true, () -> this.phone.host.block(id, false));
       } else if (friend) {
@@ -153,12 +165,15 @@ final class FriendPages {
       }
 
       boolean pin = List.of(this.phone.host.get("pinned", "").split(",")).contains(id);
-      this.row(g, "pinchat", "star", new Color(16757504), pin ? "Pinned to the top" : "Pin to the top", Ui.INK, y + 68.0, false, () -> this.phone.pin(id));
+      this.row(g, "pinchat", "star", new Color(16757504), pin ? "Pinned to the top" : "Pin to the top", Ui.INK, y + 68.0, true, () -> this.phone.pin(id));
       if (pin) {
          Icons.draw(g, "check", 484.0, y + 102.0, 25.0, Ui.BLUE);
       }
 
-      y += 156.0;
+      this.row(g, "ringtone", "music", new Color(0xA259D9), "Ringing tone", Ui.INK, y + 136.0, false, () -> this.phone.go("ringtone", id, "push"));
+      double named = Ui.width(Words.of("Ringing tone"), 1, 22.0);
+      Ui.text(g, Ui.fit(Tones.chosen(this.phone.host, id), 0, 19.0, 372.0 - named), 484.0, y + 178.0, 0, 19.0, Ui.GREY, 2);
+      y += 224.0;
       if (!blocked) {
          card(g, y, 68.0);
          this.sure(g, "block", "close", "Block", y, false, () -> this.phone.host.block(id, true));

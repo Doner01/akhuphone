@@ -17,22 +17,23 @@ A phone for Minecraft 26.3: chats, groups, photos, voice and video calls, notes,
 | `client/` | Fabric mod, the phone itself | `mods` folder of every player. Needs Fabric Loader 0.20.1 or newer, nothing else |
 | `server/` | Paper plugin, keeps chats and connects calls | `plugins` folder of the server |
 
-Both need Java 25. Update both together.
+Both need Java 25. Updating both gives all features. A 2.1.0 mod also works with the 2.0.0 plugin, and a 2.0.0 mod works with the 2.1.0 plugin; new server features stay unavailable until the plugin is updated.
 
 AuthMe is optional: with it, the phone waits until the player has logged in. MegaArena is optional too: its web server lets players read and write chats while they are not on the server.
 
 ## Using it
 
-Press **K** to open the phone. K also answers a call that is ringing. The key can be changed in Options > Controls > Key Binds. When another mod uses the same key, the phone says so in the chat.
+Press **K** to open the phone. K also answers a call that is ringing. The keys can be changed in Options > Controls > Key Binds. When another mod uses the same key, the phone says so in the chat.
 
 | Key | With the phone open |
 | --- | --- |
 | Tab | Walk and look around, the phone moves aside. Tab again to use it |
 | Right mouse button | The same while it is held |
+| J | Move the phone: right, left, middle. While you walk: the other side |
 | R | Turn the phone on its side: in the camera, in photos and videos, in calls |
 | Arrow keys | Games |
 
-During a call you can close the phone and it stays small on the left. Press **J** to move it to the right, away from the chat, and J again to move it back. The same switch is in Settings > Calls. This key can be changed too.
+During a call you can close the phone and it stays small on the left. Press **J** to move it to the right, away from the chat, and J again to move it back. The same switch is in Settings > Calls.
 
 The camera has the game view, a selfie view and a webcam, zoom from 0.5 to 4, six filters, a timer, a grid, and video up to 15 seconds. Filters are used in video calls too. Photos can be saved to the screenshots folder.
 
@@ -40,13 +41,20 @@ In People, click a name to write. Click the name at the top of a chat for the pr
 
 In a chat:
 
+- Open a message's actions to reply, react with ❤️ 😂 👍, or forward text or a photo.
+- Search looks through the chat, loading older pages as needed. The server retains up to 2,000 messages per chat instead of 100.
+- Chess is checked by the plugin, not by the other player's mod. Games between friends survive logout and server restarts.
 - With an empty text field the send button is a microphone: record a voice message of up to 60 seconds.
 - The pin sends your world and coordinates. It asks for a second click.
 - Point at your own message to delete it for everybody.
 - In Messages, point at a chat and click the star to keep it at the top.
 - The people button in Messages makes a group of up to 20 players. Click the name of a group to add players or to leave. New members see only what is written after they join.
 
-Games use the arrow keys or drags with the mouse. Closing the phone pauses them.
+The calculator takes digits from the keyboard too. From 64 up it also shows the number as shulker boxes, stacks and items.
+
+Games use the arrow keys or drags with the mouse. Closing the phone pauses them. The cup in Games shows who on the server is best in each game and in chess.
+
+An icon without a text shows its name when the mouse is over it.
 
 In Settings:
 
@@ -54,6 +62,21 @@ In Settings:
 - Only friends: others cannot write to you or call you. Hide "Seen": nobody sees when you read.
 - Game sounds in calls: both hear the mobs, doors and steps around the other one. Mute stops them too.
 - Microphone, and speaker or headphones.
+- Ringing: one of eight sounds of the game for all calls, or another one for a friend in their profile.
+
+## New phone apps in 2.1.0
+
+**Map** is a local surface map. It draws the top blocks of the land that is loaded around you, like the map item of the game. Places where you have not been stay blank. It never asks the server for chunks, and it shows no caves, ores or players who do not share their place. In the Nether, where the top is a ceiling, nothing is drawn. A location message opens the map. Click a place on the map and then the blue button to send it to a chat; the message has no height, because the map does not know it. Click a friend to open the chat. Your latest death point is private to you until you send it yourself.
+
+Location sharing starts **off**. Turning it on lets mutual, unblocked friends in the same world see your position while you are online. Turning it off, blocking someone, or ending the friendship removes access. Terrain is never shared.
+
+**Server news** is saved for offline players too. Only operators and players with `akhuphone.news` can write or delete it.
+
+**Report a problem** shows the report before sending it. It includes a description, mod and Minecraft versions, installed mod IDs/versions and recent categorical phone errors—not chat history, coordinates, settings, keys or raw logs. Sensitive patterns in descriptions are redacted. Away from the server, use Copy instead. A player can send three at once and then one every ten minutes. Operators and players with `akhuphone.reports` read and delete them in the same app; they are also saved under `plugins/AkhuPhone/reports`.
+
+Photos, videos and voice messages can be loaded away from the server through the optional MegaArena relay, only from chats the player is currently allowed to open. File transfers use bounded chunks. Forwarding uses the same chat access, block and friends-only checks as sending.
+
+The existing 2.0.0 people, group, chat and photo files load without conversion. Reply/reaction/forward metadata is stored separately; the original chat line format is unchanged. Back up the plugin data folder before replacing a jar: a 2.0.0 plugin started again on the same folder keeps only the last 100 messages of a chat.
 
 | Command | What it does |
 | --- | --- |

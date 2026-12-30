@@ -36,6 +36,13 @@ final class Glass {
    private static final Glass.Pose CORNER_RIGHT = new Glass.Pose(1.0 - CORNER.x, CORNER.y, CORNER.size, -CORNER.turn, CORNER.lean);
    /** While the player walks around with the phone open, it moves aside and leaves the view free. */
    private static final Glass.Pose WALK = new Glass.Pose(0.83, 0.52, 0.72, -10.0, 6.0);
+   /** An open phone at the side of the screen that the player chose. */
+   private static final Glass.Pose RIGHT = new Glass.Pose(0.8, OPEN.y, OPEN.size, -9.0, 8.0);
+   private static final Glass.Pose LEFT = RIGHT.mirror();
+   private static final Glass.Pose WALK_LEFT = WALK.mirror();
+   /** How far the open phone is from the middle: -1 at the left, 1 at the right. */
+   private double at;
+   private double walkLeft;
    private boolean moves;
    private double speed;
    private double step;
@@ -143,11 +150,11 @@ final class Glass {
    }
 
    /** Where the case would be in a window of this size, for tests. */
-   double[] place(int w, int h, boolean walks, boolean lies) {
+   double[] place(int w, int h, boolean walks, boolean lies, String place) {
       this.w = w;
       this.h = h;
       this.roll = lies ? -Math.PI / 2.0 : 0.0;
-      Glass.Pose pose = walks ? WALK : OPEN;
+      Glass.Pose pose = open(place, walks ? 1.0 : 0.0);
       return this.edges(this.inside(lies ? new Glass.Pose(pose.x, pose.y, pose.size * WIDE, pose.turn * 0.4, pose.lean * 0.5) : pose, 1.0));
    }
 
@@ -176,7 +183,32 @@ final class Glass {
       this.banner.put(image, false);
    }
 
-   void draw(GuiGraphicsExtractor g, boolean open, boolean corner, boolean right) {
+   /** The next place of an open phone. While walking it is always at a side, so there it only changes the side. */
+   static String next(String place, boolean walks) {
+      if (walks) {
+         return place.equals("left") ? "right" : "left";
+      }
+
+      return switch (place) {
+         case "right" -> "left";
+         case "left" -> "middle";
+         default -> "right";
+      };
+   }
+
+   private static double from(String place) {
+      return place.equals("left") ? -1.0 : (place.equals("right") ? 1.0 : 0.0);
+   }
+
+   private static Glass.Pose open(String place, double walk) {
+      return open(from(place), place.equals("left") ? 1.0 : 0.0, walk);
+   }
+
+   private static Glass.Pose open(double at, double walkLeft, double walk) {
+      return OPEN.to(at < 0.0 ? LEFT : RIGHT, Math.abs(at)).to(WALK.to(WALK_LEFT, walkLeft), walk);
+   }
+
+   void draw(GuiGraphicsExtractor g, boolean open, boolean corner, boolean right, String place) {
       long time = System.nanoTime();
       double step = Math.min(0.1, (time - this.last) / 1.0E9);
       this.last = time;
@@ -188,7 +220,10 @@ final class Glass {
       double t = 1.0 - (1.0 - this.shown) * (1.0 - this.shown) * (1.0 - this.shown);
       this.aside = Math.clamp(this.aside + (this.walking ? step : -step) / 0.25, 0.0, 1.0);
       double k = this.aside * this.aside * (3.0 - 2.0 * this.aside);
-      this.now = this.rest.to(OPEN.to(WALK, k), t);
+      double pull = open && this.shown > 0.0 ? Math.min(1.0, step * 12.0) : 1.0;
+      this.at += (from(place) - this.at) * pull;
+      this.walkLeft += ((place.equals("left") ? 1.0 : 0.0) - this.walkLeft) * pull;
+      this.now = this.rest.to(open(this.at, this.walkLeft, k), t);
       boolean lies = this.wide && open;
       this.rolled = Math.clamp(this.rolled + (lies ? step : -step) / 0.28, 0.0, 1.0);
       double r = this.rolled * this.rolled * (3.0 - 2.0 * this.rolled);
@@ -410,11 +445,14 @@ final class Glass {
 
          g.nextStratum();
          float mh = this.h * 0.032F;
-         flat(g, this.mark, this.w * 0.02F, this.h * 0.395F, mh * this.mark.w / this.mark.h, mh);
+         float mw = mh * this.mark.w / this.mark.h;
+         // An open phone at the left would be under the signs.
+         boolean right = this.shown > 0.0 && this.at < -0.5;
+         flat(g, this.mark, right ? this.w * 0.98F - mw : this.w * 0.02F, this.h * 0.395F, mw, mh);
          if (camera && (!phone || !this.videos.stream().anyMatch(Phone.Video::own))) {
             this.webcam.put(picture, false);
             if (picture != null) {
-               flat(g, this.webcam, this.w * 0.02F, this.h * 0.435F, this.h * 0.09F, this.h * 0.16F);
+               flat(g, this.webcam, right ? this.w * 0.98F - this.h * 0.09F : this.w * 0.02F, this.h * 0.435F, this.h * 0.09F, this.h * 0.16F);
             }
          }
       }
@@ -474,6 +512,8 @@ final class Glass {
       private final ReentrantLock lock = new ReentrantLock();
       private final String name;
       private ByteBuffer data;
+      private int[][] levels;
+      private int wide;
       private int w;
       private int h;
       private volatile boolean fresh;
@@ -489,57 +529,74 @@ final class Glass {
          if (image != this.last || again) {
             this.last = image;
             if (image != null) {
-               int width = image.getWidth();
-               int height = image.getHeight();
-               int[][] levels = new int[3][];
-               int[] from = Pictures.pixels(image);
-               int solid = image.getColorModel().hasAlpha() ? 0 : -16777216;
-               int[] first = new int[width * height];
-
-               for (int i = 0; i < first.length; i++) {
-                  int c = from[i] | solid;
-                  first[i] = c & -16711936 | c >> 16 & 0xFF | (c & 0xFF) << 16;
-               }
-
-               levels[0] = first;
-
-               for (int l = 1; l < 3; l++) {
-                  levels[l] = half(levels[l - 1], width >> l - 1, height >> l - 1);
-               }
-
-               this.lock.lock();
-
-               try {
-                  int size = 0;
-
-                  for (int[] level : levels) {
-                     size += level.length * 4;
-                  }
-
-                  if (this.data == null || this.data.capacity() != size) {
-                     this.data = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
-                  }
-
-                  IntBuffer out = this.data.asIntBuffer();
-
-                  for (int[] level : levels) {
-                     out.put(level);
-                  }
-
-                  this.w = width;
-                  this.h = height;
-                  this.fresh = true;
-               } finally {
-                  this.lock.unlock();
-               }
+               this.fill(image);
             }
          }
       }
 
-      private static int[] half(int[] from, int w, int h) {
+      /** The arrays are kept for the next picture, and a picture that did not change is not sent to the graphics card again. */
+      private synchronized void fill(BufferedImage image) {
+         int width = image.getWidth();
+         int height = image.getHeight();
+         int[] from = Pictures.pixels(image);
+         int solid = image.getColorModel().hasAlpha() ? 0 : -16777216;
+         boolean same = this.levels != null && this.wide == width && this.levels[0].length == width * height;
+         if (!same) {
+            this.levels = new int[MIPS][];
+            for (int l = 0; l < MIPS; l++) {
+               this.levels[l] = new int[(width >> l) * (height >> l)];
+            }
+
+            this.wide = width;
+         }
+
+         int[] first = this.levels[0];
+         int changed = 0;
+         for (int i = 0; i < first.length; i++) {
+            int c = from[i] | solid;
+            int now = c & -16711936 | c >> 16 & 0xFF | (c & 0xFF) << 16;
+            changed |= now ^ first[i];
+            first[i] = now;
+         }
+
+         if (same && changed == 0 && (this.fresh || this.view != null)) {
+            return;
+         }
+
+         for (int l = 1; l < MIPS; l++) {
+            half(this.levels[l - 1], width >> l - 1, height >> l - 1, this.levels[l]);
+         }
+
+         this.lock.lock();
+
+         try {
+            int size = 0;
+
+            for (int[] level : this.levels) {
+               size += level.length * 4;
+            }
+
+            if (this.data == null || this.data.capacity() != size) {
+               this.data = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
+            }
+
+            IntBuffer out = this.data.asIntBuffer();
+
+            for (int[] level : this.levels) {
+               out.put(level);
+            }
+
+            this.w = width;
+            this.h = height;
+            this.fresh = true;
+         } finally {
+            this.lock.unlock();
+         }
+      }
+
+      private static void half(int[] from, int w, int h, int[] to) {
          int toW = w / 2;
          int toH = h / 2;
-         int[] to = new int[toW * toH];
 
          for (int y = 0; y < toH; y++) {
             for (int x = 0; x < toW; x++) {
@@ -554,7 +611,6 @@ final class Glass {
             }
          }
 
-         return to;
       }
 
       TextureSetup view() {
@@ -612,6 +668,11 @@ final class Glass {
    }
 
    private record Pose(double x, double y, double size, double turn, double lean) {
+      /** The same place at the other side of the screen. */
+      Glass.Pose mirror() {
+         return new Glass.Pose(1.0 - this.x, this.y, this.size, -this.turn, this.lean);
+      }
+
       Glass.Pose to(Glass.Pose other, double t) {
          return new Glass.Pose(
             this.x + (other.x - this.x) * t,

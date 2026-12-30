@@ -18,6 +18,7 @@ class FakeHost implements Host {
    Call call;
    Cam cam = Cam.OFF;
    String writes = "";
+   String key = "K";
    private boolean muted;
    private final BufferedImage photo = new BufferedImage(72, 128, 1);
 
@@ -33,6 +34,10 @@ class FakeHost implements Host {
 
    private static Person person(int i, String name, boolean online) {
       return new Person("p" + i, name, online);
+   }
+
+   public String key() {
+      return this.key;
    }
 
    public String me() {

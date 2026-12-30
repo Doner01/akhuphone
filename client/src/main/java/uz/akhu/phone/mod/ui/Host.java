@@ -141,6 +141,11 @@ public interface Host {
    /** The picture a video shows now, or its first one. */
    BufferedImage frame(String id);
 
+   /** The name of the key that opens the phone and answers a call. */
+   default String key() {
+      return "K";
+   }
+
    default String version() {
       return "";
    }
@@ -151,6 +156,115 @@ public interface Host {
 
    default void zoom(double to) {
    }
+
+   /** Whether answers, reactions and forwarding work: the server knows them, here or through the link from elsewhere. */
+   default boolean features21() { return false; }
+
+   /** Why news, reports and shared locations do not work right now, or null. */
+   default String noServer() { return "This needs a newer server."; }
+
+   default void reply(String chat, long time, String text) { }
+
+   /** Reacts to a message. The same reaction again takes it back. */
+   default void react(String chat, long time, String emoji) { }
+
+   default void forward(String chat, long time, String to) { }
+
+   /** Whether there is nothing older in this chat than what is loaded. */
+   default boolean complete(String chat) { return true; }
+
+   /** Whether this photo or recording is on its way. */
+   default boolean loading(String id) { return false; }
+
+   /** Plays a ringing tone once. */
+   default void tone(String id) { }
+
+   default MapView map() { return MapView.EMPTY; }
+
+   /** The ground with x and z in the upper left corner and so many blocks in every pixel, or null. Unknown places are clear. */
+   default BufferedImage terrain(int x, int z, int step, int w, int h) { return null; }
+
+   default void loadMap() { }
+
+   default void shareLocation(boolean on) { }
+
+   /** Everything a report carries, in the words the server gets. */
+   default String reportPreview(String description) { return ""; }
+
+   default void sendReport(String description, Runnable done) { }
+
+   default void copyReport(String description) { }
+
+   /** How many reports wait, or -1 for players who may not read them. */
+   default int reportCount() { return -1; }
+
+   default List<Report> reports() { return List.of(); }
+
+   default void loadReports() { }
+
+   /** Gets the whole report, with the mods. */
+   default void openReport(long time) { }
+
+   default void deleteReport(long time) { }
+
+   default News news() { return News.NONE; }
+
+   default void loadNews() { }
+
+   default void postNews(String title, String text, Runnable done) { }
+
+   default void deleteNews(long time) { }
+
+   record NewsItem(long time, String from, String title, String text) { }
+
+   /** News, the newest first, and whether this player may write some. */
+   record News(List<NewsItem> news, boolean post) {
+      public static final News NONE = new News(List.of(), false);
+   }
+
+   /** Mods and errors are null until the report is opened. */
+   record Report(long time, String from, String text, String mod, String minecraft, List<String> mods, List<String> errors) {
+      /** The whole report as a text. It is in English, for the owner of the server. */
+      public static String words(Report r) {
+         return r.text + "\n\nAkhuPhone " + r.mod + ", Minecraft " + r.minecraft
+            + (r.errors == null ? "" : "\nPhone errors: " + (r.errors.isEmpty() ? "none" : String.join(", ", r.errors)))
+            + (r.mods == null ? "" : "\nMods: " + (r.mods.isEmpty() ? "none" : String.join(", ", r.mods)));
+      }
+   }
+
+   record MapFriend(String id, String name, int x, int z) { }
+
+   record MapPoint(String world, int x, int y, int z) {
+      /** Somebody clicked on the map, and a map does not know how high that is. */
+      public static final int NO_HEIGHT = Integer.MIN_VALUE;
+
+      public String numbers() {
+         return this.y == NO_HEIGHT ? "x " + this.x + "  z " + this.z : this.x + "  " + this.y + "  " + this.z;
+      }
+   }
+
+   /** Where the player is, who shares where they are, and where the player died last. Without a world its name is empty. */
+   record MapView(String world, int x, int y, int z, List<MapFriend> friends, boolean sharing, MapPoint death) {
+      public static final MapView EMPTY = new MapView("", 0, 0, 0, List.of(), false, null);
+      public MapView { friends = friends == null ? List.of() : List.copyOf(friends); }
+   }
+
+   /** Sends a place chosen on the map of the world the player is in. */
+   default void sendSpot(String chat, MapPoint spot) { }
+
+   /** Sends where the player died last. */
+   default void sendDeath(String chat) { }
+
+   /** Whether the phone is on its server, so that the map around the player is the map of the messages. */
+   default boolean atHome() { return true; }
+
+   default String leaderProblem() { return noServer(); }
+   default String leaders(String game) { return "{}"; }
+   default void leaderScore(String game, long score) { }
+
+   default String chess(String chat) { return ""; }
+
+   default void chess(String chat, String action, String from, String to, String promotion) { }
 
    public record Call(String state, String id, String name, boolean video, long since, boolean camera, boolean muted, String why) {
    }
@@ -179,7 +293,21 @@ public interface Host {
    public record Recent(String id, String name, boolean online, long time, String text, boolean mine) {
    }
 
-   public record Line(long time, String from, boolean mine, String kind, String text) {
+   /** A message. What it answers and the reactions are empty on servers before 2.1. "reacted" is the own reaction. */
+   public record Line(long time, String from, boolean mine, String kind, String text,
+                      long replyTo, String replyFrom, String replyText, java.util.Map<String, Integer> reactions, String reacted, boolean forwarded) {
+      public Line(long time, String from, boolean mine, String kind, String text) {
+         this(time, from, mine, kind, text, 0L, null, null, null, null, false);
+      }
+
+      public Line {
+         reactions = reactions == null ? java.util.Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(reactions));
+      }
+
+      /** The same after the message it answers was deleted. */
+      public Line unquoted() {
+         return new Line(this.time, this.from, this.mine, this.kind, this.text, this.replyTo, this.replyFrom, null, this.reactions, this.reacted, this.forwarded);
+      }
    }
 
    public record Person(String id, String name, boolean online) {

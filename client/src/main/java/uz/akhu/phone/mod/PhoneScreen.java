@@ -1,7 +1,9 @@
 package uz.akhu.phone.mod;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.lang.reflect.Method;
 import java.nio.FloatBuffer;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -40,25 +42,33 @@ final class PhoneScreen extends Screen {
    private final App app;
    private final Glass glass;
    private final KeyMapping key;
+   private final KeyMapping side;
    private final Screen parent;
    private boolean walkLocked;
    private boolean rightHeld;
    private boolean looking;
    private boolean textInput;
    private boolean tabDown;
+   private boolean sideDown;
+   private boolean writing;
    private long window;
 
-   PhoneScreen(App var1, Glass var2, KeyMapping var3, Screen var4) {
+   PhoneScreen(App var1, Glass var2, KeyMapping var3, KeyMapping side, Screen var4) {
       super(Component.literal("Phone"));
       this.app = var1;
       this.glass = var2;
       this.key = var3;
+      this.side = side;
       this.parent = var4;
    }
 
    boolean walking() {
       return (this.walkLocked || this.rightHeld) && this.game.player != null;
    }
+
+   private long typedAt;
+   /** The key of the phone, as long as the press that opened the phone or took a call goes on. */
+   private int held = -1;
 
    private boolean typing() {
       return !this.walking() && this.app.typing();
@@ -67,6 +77,18 @@ final class PhoneScreen extends Screen {
    public void added() {
       super.added();
       this.app.show(true);
+      InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(this.key);
+      if (bound.getType() == InputConstants.Type.KEYBOARD && bound.getValue() > 0 && InputConstants.isKeyDown(bound.getValue())) {
+         this.held = bound.getValue();
+      }
+   }
+
+   private boolean held() {
+      if (this.held != -1 && !InputConstants.isKeyDown(this.held)) {
+         this.held = -1;
+      }
+
+      return this.held != -1;
    }
 
    public boolean isPauseScreen() {
@@ -81,6 +103,8 @@ final class PhoneScreen extends Screen {
       this.walkLocked = false;
       this.rightHeld = false;
       this.tabDown = false;
+      this.sideDown = false;
+      this.writing = false;
       this.setLooking(false);
       this.setTextInput(false);
       this.releaseMovement();
@@ -101,13 +125,13 @@ final class PhoneScreen extends Screen {
    private void sync() {
       this.setLooking(this.walking());
       boolean var1 = this.typing();
-      if (var1 != this.textInput) {
-         if (var1) {
-            this.releaseMovement();
-         }
-
-         this.setTextInput(var1);
+      if (var1 && !this.writing) {
+         this.releaseMovement();
       }
+
+      this.writing = var1;
+      // Without text input the game passes on no digits either.
+      this.setTextInput(var1 || !this.walking() && this.app.counts());
    }
 
    private void setLooking(boolean var1) {
@@ -315,6 +339,11 @@ final class PhoneScreen extends Screen {
    }
 
    public boolean keyPressed(KeyEvent var1) {
+      if (!this.key.matches(var1) && System.currentTimeMillis() - this.typedAt <= 1000L) {
+         // The page of the call covers the text, but the player is still writing.
+         this.typedAt = System.currentTimeMillis();
+      }
+
       if (var1.key() == 43) {
          if (!this.tabDown) {
             this.tabDown = true;
@@ -323,11 +352,29 @@ final class PhoneScreen extends Screen {
          }
 
          return true;
+      } else if (this.key.matches(var1) && this.held()) {
+         return true;
+      } else if (this.key.matches(var1) && this.app.ringing()) {
+         // Who was writing when the call came did not mean to answer, or to close the phone, with a letter of the message.
+         if (System.currentTimeMillis() - this.typedAt > 1000L) {
+            this.held = var1.key();
+            this.app.run(this.app::answer);
+         }
+
+         return true;
       } else if (!this.walking() && this.app.plays() && play(var1) != null) {
          Phone.Key steer = play(var1);
          this.app.input(phone -> phone.key(steer));
          return true;
       } else if (this.movement(var1, true)) {
+         return true;
+      } else if (this.side.matches(var1) && !this.key.matches(var1) && !this.typing()) {
+         if (!this.sideDown) {
+            this.sideDown = true;
+            boolean walks = this.walking();
+            this.app.run(() -> this.app.set("place", Glass.next(this.app.get("place", "middle"), walks)));
+         }
+
          return true;
       } else if (var1.key() != 41 && (!this.key.matches(var1) || this.typing())) {
          if (this.walking()) {
@@ -366,6 +413,10 @@ final class PhoneScreen extends Screen {
    }
 
    public boolean keyReleased(KeyEvent var1) {
+      if (this.side.matches(var1)) {
+         this.sideDown = false;
+      }
+
       if (var1.key() == 43) {
          this.tabDown = false;
          return true;
@@ -380,9 +431,13 @@ final class PhoneScreen extends Screen {
    }
 
    public boolean charTyped(CharacterEvent var1) {
-      if (this.walking()) {
+      if (this.walking() || this.held()) {
          return true;
       } else {
+         if (this.typing()) {
+            this.typedAt = System.currentTimeMillis();
+         }
+
          String var2 = var1.codepointAsString();
          this.app.input(var1x -> var1x.type(var2));
          return true;

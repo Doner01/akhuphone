@@ -58,6 +58,7 @@ class AppChannelTest {
       set(PhonePlugin.class, this.plugin, "store", this.store);
       set(PhonePlugin.class, this.plugin, "app", this.app);
       set(PhonePlugin.class, this.plugin, "groups", new Groups(this.plugin));
+      set(PhonePlugin.class, this.plugin, "features", new Features(this.plugin, folder));
       set(PhonePlugin.class, this.plugin, "friends", new Friends(this.plugin));
       set(PhonePlugin.class, this.plugin, "calls", new Calls(this.plugin));
       this.join(this.ann, "Ann");

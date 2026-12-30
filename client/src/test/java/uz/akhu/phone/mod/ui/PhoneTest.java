@@ -147,15 +147,45 @@ class PhoneTest {
    /** Presses every key and clicks everywhere for minutes. Nothing may break, and the record is kept. */
    @Test
    void allGamesTakeAnything() {
-      Random random = new Random(12L);
-      for (String game : new String[]{"snake", "blocks", "bee", "slime", "mines", "breaker", "2048"}) {
-         this.phone.home();
-         this.look();
-         this.click("appgames");
-         this.click("game" + game);
-         this.click("play");
-         assertTrue(this.phone.plays(), game);
-         for (int i = 0; i < 2500; i++) {
+      for (String game : GAMES) {
+         this.takesAnything(game, 12L);
+      }
+
+      assertNotEquals("0", this.host.get("best2.blocks", "0"));
+      assertNotEquals("0", this.host.get("best2.2048", "0"));
+   }
+
+   /** With these seeds the game ends in the last look of the test, so its card comes only after that. */
+   @Test
+   void aGameThatEndsLateIsNotStuck() {
+      for (long seed : new long[]{5L, 6L, 7L, 9L, 12L, 13L}) {
+         this.takesAnything("snake", seed);
+      }
+
+      this.takesAnything("slime", 10L);
+      this.takesAnything("slime", 26L);
+   }
+
+   private static final String[] GAMES = new String[]{"snake", "blocks", "bee", "slime", "mines", "breaker", "2048"};
+
+   /** The same seed plays the same game again. */
+   private void takesAnything(String game, long seed) {
+      String name = game + ", seed " + seed;
+      Random random = new Random(seed * 31L + 7L);
+      // A new phone, so that no paused game of an earlier round goes on.
+      this.phone = new Phone(this.host);
+      this.phone.open();
+      this.look();
+      this.phone.scroll(1.0);
+      this.look();
+      this.click("appgames");
+      this.click("game" + game);
+      this.phone.games.random.setSeed(seed);
+      this.click("play");
+      assertTrue(this.phone.plays(), name);
+      long fine = this.now;
+      for (int i = 0; i < 2500; i++) {
+         try {
             Phone.Key k = Phone.Key.values()[random.nextInt(Phone.Key.values().length)];
             this.phone.key(k);
             if (random.nextBoolean()) {
@@ -175,17 +205,24 @@ class PhoneTest {
             if (i % 5 == 0) {
                this.phone.paint(this.screen);
             }
+         } catch (RuntimeException | Error e) {
+            throw new AssertionError(name + ", step " + i, e);
          }
 
-         for (int i = 0; i < 4 && this.phone.where("play") == null; i++) {
-            this.look();
-         }
-
-         assertEquals(game, this.phone.where("play") == null && !this.phone.plays() ? "stuck" : game);
+         // A game that has ended shows its end for a moment, and then it must always offer to play again.
+         fine = this.phone.plays() || this.phone.where("play") != null ? this.now : fine;
+         assertTrue(this.now - fine < 1200L, name + " is stuck at step " + i);
       }
 
-      assertNotEquals("0", this.host.get("best2.blocks", "0"));
-      assertNotEquals("0", this.host.get("best2.2048", "0"));
+      for (int i = 0; i < 4 && this.phone.where("play") == null; i++) {
+         this.look();
+      }
+
+      if (!this.phone.plays() && this.phone.where("play") == null) {
+         // It ended in the last look. The card comes 650 ms after the end, so one more look must show it.
+         this.look();
+         assertNotNull(this.phone.where("play"), name + " is stuck");
+      }
    }
 
    @Test
@@ -199,6 +236,46 @@ class PhoneTest {
       this.phone.open();
       this.look();
       assertNotNull(this.phone.where("play"), "it waits for a click");
+   }
+
+   /** The banner of a call said K, also when the player had chosen another key. */
+   @Test
+   void aCallNamesTheKeyOfThePlayer() {
+      this.host.call = new Host.Call("ringing", "p1", "Bob", false, 0L, false, false, "");
+      this.phone.close();
+      java.util.function.Supplier<int[]> banner = () -> {
+         this.now += 700L;
+         BufferedImage image = this.phone.banner();
+         return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+      };
+      int[] k = banner.get();
+      this.host.key = "G";
+      int[] g = banner.get();
+      this.host.key = "K";
+      assertFalse(java.util.Arrays.equals(k, g), "another key");
+      assertArrayEquals(k, banner.get(), "nothing else changes");
+   }
+
+   /** The game passes on digits only while the phone asks for text. */
+   @Test
+   void theCalculatorAsksForDigits() {
+      assertFalse(this.phone.counts());
+      this.click("appcalc");
+      assertTrue(this.phone.counts());
+      assertFalse(this.phone.typing(), "K still closes the phone");
+      int[] empty = this.numbers();
+      this.phone.type("63");
+      this.look();
+      assertFalse(java.util.Arrays.equals(empty, this.numbers()), "the digits arrive");
+      this.phone.back();
+      this.look();
+      assertFalse(this.phone.counts());
+   }
+
+   private int[] numbers() {
+      int w = this.screen.getWidth();
+      int h = this.screen.getHeight() * 370 / 960;
+      return this.screen.getRGB(0, 0, w, h, null, 0, w);
    }
 
    /** News from several chats at once have no chat, and once stopped the drawing of every banner. */
@@ -562,6 +639,21 @@ class PhoneTest {
 
       for (String page : List.of("make", "leave", "delnote", "key7", "timer", "play", "keepblock", "flagmode", "new2048", "gamebee", "recent0", "setdark", "send", "again0", "filternight", "befriend", "yesp5", "setonlyfriends")) {
          assertTrue(seen.contains(page), "never seen: " + page);
+      }
+   }
+
+   @Test
+   void theDateIsWrittenAsInEachLanguage() {
+      long day = java.time.ZonedDateTime.of(2026, 12, 30, 12, 0, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+      try {
+         Words.use("ru");
+         assertEquals("среда, 30 декабря", Phone.day(day));
+         Words.use("uz");
+         assertEquals("chorshanba, 30 dekabr", Phone.day(day));
+         Words.use("en");
+         assertEquals("Wednesday, December 30", Phone.day(day));
+      } finally {
+         Words.use("en");
       }
    }
 }

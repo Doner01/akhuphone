@@ -366,6 +366,9 @@ final class Ui {
       if (!s.isEmpty()) {
          double total = width(s, weight, size);
          double at = align == 1 ? x - total / 2.0 : (align == 2 ? x - total : x);
+         if (spans != null) {
+            spans.add(new Ui.Span(s, at, at + total));
+         }
 
          for (int[] seg : cached(s)) {
             String part = s.substring(seg[1], seg[2]);
@@ -483,6 +486,11 @@ final class Ui {
    static boolean night;
    /** Tests can put a set here to see every text that is drawn. */
    static Set<String> drawn;
+   /** And here where every text begins and ends, from left to right. */
+   static List<Ui.Span> spans;
+
+   record Span(String text, double from, double to) {
+   }
 
    private static boolean neutral(Color c) {
       int most = Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue()));
@@ -531,6 +539,112 @@ final class Ui {
 
    static void fill(Graphics2D g, Shape s, Paint c) {
       g.setPaint(c instanceof Color plain ? paper(plain) : c);
+      g.fill(s);
+   }
+
+   /**
+    * A surface that stands out. The light comes from above: a soft shadow lies below it, the colour gets a little darker
+    * on the way down, and the upper edge is bright. "lift" is how far it stands out.
+    */
+   static void raise(Graphics2D g, Shape s, Color colour, double lift) {
+      Color c = paper(colour);
+      if (s instanceof java.awt.geom.RoundRectangle2D || s instanceof java.awt.geom.Ellipse2D) {
+         Rectangle2D b = s.getBounds2D();
+         double r = s instanceof java.awt.geom.RoundRectangle2D round ? round.getArcWidth() : -1.0;
+         once(g, "raise " + r + " " + c.getRGB() + " " + lift + " " + night, b.getX(), b.getY(), b.getWidth(), b.getHeight(), lift * 2.0 + 2.0,
+            on -> lift(on, r < 0.0 ? new java.awt.geom.Ellipse2D.Double(0.0, 0.0, b.getWidth(), b.getHeight()) : new Double(0.0, 0.0, b.getWidth(), b.getHeight(), r, r), c, lift));
+      } else {
+         lift(g, s, c, lift);
+      }
+   }
+
+   private static final long MOST = 7_000_000L;
+   private static long kept;
+   private static final java.util.LinkedHashMap<String, BufferedImage> MADE = new java.util.LinkedHashMap<>(64, 0.75F, true);
+
+   /**
+    * Draws something that looks the same every time. It is made once, with 0, 0 as its upper left corner, and copied
+    * after that, so shadows and lights cost nothing when a page moves.
+    */
+   static void once(Graphics2D g, String what, double x, double y, double w, double h, double around, java.util.function.Consumer<Graphics2D> how) {
+      AffineTransform at = g.getTransform();
+      double k = at.getScaleX();
+      if (at.getShearX() != 0.0 || at.getShearY() != 0.0 || k <= 0.0 || k != at.getScaleY() || w * h * k * k > MOST / 3.0) {
+         g.translate(x, y);
+         how.accept(g);
+         g.setTransform(at);
+         return;
+      }
+
+      String key = what + " " + (float)w + " " + (float)h + " " + (float)k;
+      int edge = (int)Math.ceil(around * k);
+      BufferedImage made = MADE.get(key);
+      if (made == null) {
+         made = new BufferedImage((int)Math.ceil(w * k) + edge * 2 + 1, (int)Math.ceil(h * k) + edge * 2 + 1, BufferedImage.TYPE_INT_ARGB_PRE);
+         Graphics2D on = graphics(made);
+         on.translate(edge, edge);
+         on.scale(k, k);
+         how.accept(on);
+         on.dispose();
+         MADE.put(key, made);
+         kept += (long)made.getWidth() * made.getHeight();
+         java.util.Iterator<BufferedImage> old = MADE.values().iterator();
+         while (kept > MOST && old.hasNext()) {
+            BufferedImage gone = old.next();
+            if (gone != made) {
+               old.remove();
+               kept -= (long)gone.getWidth() * gone.getHeight();
+            }
+         }
+      }
+
+      g.setTransform(new AffineTransform());
+      g.drawImage(made, (int)Math.round(at.getTranslateX() + x * k) - edge, (int)Math.round(at.getTranslateY() + y * k) - edge, null);
+      g.setTransform(at);
+   }
+
+   private static void lift(Graphics2D g, Shape s, Color c, double lift) {
+      if (c.getAlpha() > 235) {
+         under(g, s, lift);
+      }
+
+      Rectangle2D b = s.getBounds2D();
+      boolean white = bright(c) > 0.9;
+      Color top = mix(c, Color.WHITE, white ? 0.6 : (bright(c) < 0.3 ? 0.055 : 0.14));
+      Color low = white ? mix(c, new Color(0xE2E4EE), 0.3) : mix(c, Color.BLACK, 0.09);
+      g.setPaint(down(b.getY(), new Color(top.getRed(), top.getGreen(), top.getBlue(), c.getAlpha()), b.getMaxY(), new Color(low.getRed(), low.getGreen(), low.getBlue(), c.getAlpha())));
+      g.fill(s);
+      if (!white) {
+         edge(g, s, bright(c) < 0.3 ? 46 : 105);
+      }
+   }
+
+   /** The soft shadow below something. */
+   static void under(Graphics2D g, Shape s, double lift) {
+      AffineTransform old = g.getTransform();
+      g.translate(0.0, lift * 0.6);
+      for (int i = 3; i > 0; i--) {
+         g.setColor(new Color(0, 0, 0, night ? 38 : 13));
+         g.setStroke(new BasicStroke((float)(lift * i * 0.75), BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
+         g.draw(s);
+      }
+
+      g.setTransform(old);
+   }
+
+   /** The light on the upper edge of something. */
+   static void edge(Graphics2D g, Shape s, int alpha) {
+      Rectangle2D b = s.getBounds2D();
+      g.setStroke(new BasicStroke(1.3F));
+      g.setPaint(down(b.getY(), new Color(255, 255, 255, alpha), b.getY() + Math.min(b.getHeight() * 0.55, 26.0), new Color(255, 255, 255, 0)));
+      g.draw(s);
+   }
+
+   /** A surface that lies deeper: the upper edge throws a shadow into it. */
+   static void sink(Graphics2D g, Shape s, Color colour) {
+      fill(g, s, colour);
+      double y = s.getBounds2D().getY();
+      g.setPaint(down(y, new Color(0, 0, 0, night ? 80 : 30), y + 9.0, new Color(0, 0, 0, 0)));
       g.fill(s);
    }
 
@@ -583,9 +697,17 @@ final class Ui {
       Shape s = new java.awt.geom.Ellipse2D.Double(x, y, size, size);
       if (face == null) {
          float hue = Math.floorMod(name.hashCode() * 31, 360) / 360.0F;
-         fill(g, s, new GradientPaint(0.0F, (float)y, Color.getHSBColor(hue, 0.42F, 0.93F), 0.0F, (float)(y + size), Color.getHSBColor(hue + 0.05F, 0.62F, 0.74F)));
-         text(g, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), x + size / 2.0, y + size * 0.66, 2, size * 0.46, Color.WHITE, 1);
+         once(g, "face " + hue + " " + night, x, y, size, size, 12.0, on -> {
+            Shape round = new java.awt.geom.Ellipse2D.Double(0.0, 0.0, size, size);
+            under(on, round, Math.min(4.0, size / 30.0 + 1.0));
+            fill(on, round, new GradientPaint(0.0F, 0.0F, Color.getHSBColor(hue, 0.42F, 0.93F), 0.0F, (float)size, Color.getHSBColor(hue + 0.05F, 0.62F, 0.74F)));
+            on.setPaint(down(0.0, new Color(255, 255, 255, 70), size * 0.5, new Color(255, 255, 255, 0)));
+            on.fill(new java.awt.geom.Ellipse2D.Double(size * 0.12, size * 0.03, size * 0.76, size * 0.5));
+            edge(on, round, 120);
+         });
+         text(g, name.isEmpty() ? "?" : name.substring(0, after(name, 0)).toUpperCase(java.util.Locale.ROOT), x + size / 2.0, y + size * 0.66, 2, size * 0.46, Color.WHITE, 1);
       } else {
+         under(g, s, Math.min(4.0, size / 30.0 + 1.0));
          Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
          g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
          g.setPaint(new TexturePaint(face, new java.awt.geom.Rectangle2D.Double(x, y, size, size)));

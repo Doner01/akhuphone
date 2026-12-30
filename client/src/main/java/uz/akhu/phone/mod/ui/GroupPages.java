@@ -54,10 +54,19 @@ final class GroupPages {
       Ui.fill(g, new java.awt.geom.Rectangle2D.Double(106.0, y + 79.0, 434.0, 1.0), Ui.LINE);
    }
 
-   void wide(Graphics2D g, String id, String label, double y, Color c, Color ink, Runnable act) {
+   void wide(Graphics2D g, String id, String icon, String label, double y, Color c, Color ink, Runnable act) {
       int s = this.phone.hot(id, 28.0, y, 484.0, 56.0, () -> this.phone.click(act));
-      Ui.fill(g, Ui.round(28.0, y, 484.0, 56.0, 28.0), s > 0 ? Ui.mix(c, Color.BLACK, s == 2 ? 0.2 : 0.08) : c);
-      Ui.text(g, Words.of(label), 270.0, y + 36.0, 2, 23.0, ink, 1);
+      Color now = s > 0 ? Ui.mix(c, Color.BLACK, s == 2 ? 0.2 : 0.08) : c;
+      if (s == 2) {
+         Ui.sink(g, Ui.round(28.0, y, 484.0, 56.0, 28.0), now);
+      } else {
+         Ui.raise(g, Ui.round(28.0, y, 484.0, 56.0, 28.0), now, 3.0);
+      }
+
+      String name = Ui.fit(Words.of(label), 2, 23.0, 400.0);
+      double w = Ui.width(name, 2, 23.0);
+      Icons.draw(g, icon, 253.0 - w / 2.0, y + 28.0, 27.0, ink);
+      Ui.text(g, name, 275.0 - w / 2.0, y + 36.0, 2, 23.0, ink, 0);
    }
 
    private void make(Graphics2D g) {
@@ -75,8 +84,10 @@ final class GroupPages {
                }
             });
             boolean in = this.picked.contains(p.id());
-            Ui.fill(g, Ui.circle(490.0, y + 40.0, 15.0), in ? Ui.BLUE : Ui.SOFT);
-            if (in) {
+            if (!in) {
+               Ui.sink(g, Ui.circle(490.0, y + 40.0, 15.0), Ui.SOFT);
+            } else {
+               Ui.raise(g, Ui.circle(490.0, y + 40.0, 15.0), Ui.BLUE, 1.6);
                Icons.draw(g, "check", 490.0, y + 40.0, 18.0, Color.WHITE);
             }
          }
@@ -94,7 +105,7 @@ final class GroupPages {
       Ui.fill(g, new Rectangle(0, 134, 540, 70), Color.WHITE);
       this.phone.hot("field", 28.0, 138.0, 484.0, 52.0, () -> {
       });
-      Ui.fill(g, Ui.round(28.0, 138.0, 484.0, 52.0, 26.0), new Color(15658738));
+      Ui.sink(g, Ui.round(28.0, 138.0, 484.0, 52.0, 26.0), new Color(15658738));
       Phone.Field f = this.phone.field();
       String name = f.s.toString();
       Ui.text(g, name.isEmpty() ? Words.of("Name of the group") : name, 52.0, 172.0, 0, 23.0, name.isEmpty() ? new Color(7829375) : Ui.INK, 0);
@@ -105,7 +116,7 @@ final class GroupPages {
       Ui.fill(g, new Rectangle(0, 846, 540, 114), Color.WHITE);
       boolean ready = !name.isBlank() && !this.picked.isEmpty();
       String label = this.picked.isEmpty() ? "Choose players" : Words.of("Make group with %s", this.picked.size());
-      this.wide(g, "make", label, 858.0, ready ? Ui.BLUE : Ui.SOFT, ready ? Color.WHITE : Ui.GREY, () -> {
+      this.wide(g, "make", ready ? "check" : "people", label, 858.0, ready ? Ui.BLUE : Ui.SOFT, ready ? Color.WHITE : Ui.GREY, () -> {
          if (ready) {
             this.phone.host.newGroup(name.strip(), List.copyOf(this.picked), id -> {
                f.s.setLength(0);

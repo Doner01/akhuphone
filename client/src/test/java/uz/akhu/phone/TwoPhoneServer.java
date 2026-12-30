@@ -42,6 +42,10 @@ public final class TwoPhoneServer implements AutoCloseable {
    private final List<String> errors = new ArrayList<>();
    private final Map<UUID, Integer> hellos = new HashMap<>();
    private final Map<UUID, Integer> tokens = new HashMap<>();
+   private final World world = mock(World.class);
+   private volatile boolean together;
+   private final Set<UUID> operators = new HashSet<>();
+   private final Map<UUID, Location> deaths = new HashMap<>();
    private final HttpServer http;
    private final Store store;
    private final AppChannel channel;
@@ -100,12 +104,15 @@ public final class TwoPhoneServer implements AutoCloseable {
       ServicesManager services = mock(ServicesManager.class);
       when(services.load(HttpServer.class)).thenReturn(http);
       bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+      doReturn(folder.toFile()).when(plugin).getDataFolder();
       store = new Store(folder, Logger.getAnonymousLogger());
       channel = new AppChannel(plugin);
       calls = new Calls(plugin);
       voice = new VoiceChannel(plugin);
       set("store", store); set("app", channel); set("calls", calls); set("voice", voice);
       set("friends", new Friends(plugin)); set("groups", new Groups(plugin));
+      doReturn(java.time.ZoneId.of("Asia/Tashkent")).when(plugin).zone();
+      set("locations", new MapLocations(plugin, folder)); set("features", new Features(plugin, folder));
       relay = new Relay(plugin);
       set("relay", relay);
       http.start();
@@ -120,12 +127,15 @@ public final class TwoPhoneServer implements AutoCloseable {
 
    public void join(UUID id, String name, BiConsumer<String, byte[]> receiver) {
       Player player = mock(Player.class);
-      World world = mock(World.class);
+      when(player.hasPermission(anyString())).thenAnswer(c -> operators.contains(id));
+      World own = mock(World.class);
+      when(own.getEnvironment()).thenReturn(World.Environment.NORMAL);
       when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
       when(player.getUniqueId()).thenReturn(id);
       when(player.getName()).thenReturn(name);
-      when(player.getWorld()).thenReturn(world);
+      when(player.getWorld()).thenAnswer(c -> together ? world : own);
       when(player.getLocation()).thenAnswer(c -> new Location(world, 12.5, 64, -3));
+      when(player.getLastDeathLocation()).thenAnswer(c -> deaths.get(id));
       when(player.isOnline()).thenAnswer(c -> players.containsKey(id));
       when(player.canSee(any(Player.class))).thenReturn(true);
       when(player.getListeningPluginChannels()).thenReturn(Set.of(APP, PHOTO, VIDEO, VOICE, TOKEN, "akhuphone:state"));
@@ -136,6 +146,11 @@ public final class TwoPhoneServer implements AutoCloseable {
          if (kind.equals(APP)) {
             JsonObject json = JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
             if (json.has("error")) errors.add(json.get("error").getAsString());
+            if (old) {
+               json = asOld(json);
+               if (json == null) return null;
+               data = json.toString().getBytes(StandardCharsets.UTF_8);
+            }
          }
          receivers.get(id).accept(kind, data.clone());
          return null;
@@ -146,6 +161,30 @@ public final class TwoPhoneServer implements AutoCloseable {
       OfflinePlayer offline = mock(OfflinePlayer.class);
       bukkit.when(() -> Bukkit.getOfflinePlayer(id)).thenReturn(offline);
       channel.tick();
+   }
+
+   private static final Set<String> OLD_ORDERS = Set.of("hello", "chats", "people", "open", "seen", "typing", "where", "hold", "friends", "friend", "block",
+      "privacy", "delete", "calls", "group-new", "group", "group-add", "group-remove", "send", "photo", "get", "quiet", "call", "answer", "hangup", "mute",
+      "camera", "noise");
+   private static final Set<String> OLD_EVENTS = Set.of("call", "online", "message", "read", "friends", "deleted", "gone", "noise", "typing", "hold", "note", "open");
+   private static final Set<String> OLD_LINE = Set.of("time", "from", "mine", "kind", "text");
+   private boolean old;
+   private final List<String> unknown = new ArrayList<>();
+
+   /** From now on phones meet the orders and answers of the 2.0.0 plugin. */
+   public void old() { old = true; }
+   /** Orders that the 2.0.0 plugin does not know. */
+   public List<String> unknown() { return List.copyOf(unknown); }
+
+   private static JsonObject asOld(JsonObject json) {
+      if (json.has("event") && !OLD_EVENTS.contains(json.get("event").getAsString())) return null;
+      if (json.has("version")) {
+         json.addProperty("version", 6);
+         json.keySet().retainAll(Set.of("n", "me", "name", "quiet", "seen", "version", "holds"));
+      }
+      if (json.has("line")) json.getAsJsonObject("line").keySet().retainAll(OLD_LINE);
+      if (json.has("lines")) json.getAsJsonArray("lines").forEach(line -> line.getAsJsonObject().keySet().retainAll(OLD_LINE));
+      return json;
    }
 
    /** Models a network delivery, preserving the order sent by each mod. */
@@ -163,6 +202,14 @@ public final class TwoPhoneServer implements AutoCloseable {
             if (kind.equals(APP)) {
                JsonObject json = JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
                if ("people".equals(json.get("do").getAsString())) hellos.merge(from, 1, Integer::sum);
+               if (old && !OLD_ORDERS.contains(json.get("do").getAsString())) {
+                  unknown.add(json.get("do").getAsString());
+                  JsonObject no = new JsonObject();
+                  no.addProperty("error", "This needs a newer server.");
+                  no.add("n", json.get("n"));
+                  receivers.get(from).accept(APP, no.toString().getBytes(StandardCharsets.UTF_8));
+                  return;
+               }
             }
             channel.onPluginMessageReceived(kind, player, data);
          }
@@ -188,6 +235,14 @@ public final class TwoPhoneServer implements AutoCloseable {
       calls.end(id, "Call ended");
       channel.quit(id); voice.quit(id); relay.quit(id); players.remove(id);
    }
+   /** Players stand far from each other until they are put into one world. */
+   public void together() { together = true; }
+   public void died(UUID id, int x, int y, int z) { deaths.put(id, new Location(world, x, y, z)); }
+   public void operator(UUID id) { operators.add(id); }
+   /** Writes many messages at once, as a long chat has them. */
+   public void fill(UUID from, UUID to, int count) {
+      for (int i = 0; i < count; i++) store.add(to, from, 't', "line " + i);
+   }
    public void legacy(UUID id) {
       send(id, APP, "{\"do\":\"hello\",\"n\":-1,\"v\":1}".getBytes(StandardCharsets.UTF_8));
    }
@@ -197,5 +252,7 @@ public final class TwoPhoneServer implements AutoCloseable {
          Field f = Bukkit.class.getDeclaredField("server");
          f.setAccessible(true); f.set(null, null);
       } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+      // The mocks keep each other, both phones and all their pictures in memory for ever otherwise.
+      framework().clearInlineMocks();
    }
 }

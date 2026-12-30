@@ -7,6 +7,7 @@ import java.awt.Stroke;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.geom.Arc2D.Double;
 
 final class Icons {
@@ -277,6 +278,90 @@ final class Icons {
             g.setColor(Ui.alpha(c, 0.55));
             g.fill(Ui.round(12.9, 2.5, 8.6, 8.6, 2.2));
             g.fill(Ui.round(2.5, 12.9, 8.6, 8.6, 2.2));
+            break;
+         case "reset": {
+            pen(g, 2.6);
+            g.draw(new Double(4.0, 4.4, 16.0, 16.0, 60.0, 290.0, 0));
+            g.fill(path(11.4, 0.8, 18.4, 4.9, 11.6, 9.4, 11.4, 5.0));
+            break;
+         }
+         case "copy":
+            pen(g, 2.1);
+            g.draw(Ui.round(8.6, 8.2, 12.0, 13.0, 2.8));
+            g.draw(open(15.6, 4.6, 14.6, 3.2, 5.6, 3.2, 3.6, 5.2, 3.6, 15.0, 5.0, 16.4));
+            break;
+         case "more":
+            for (int i = -1; i < 2; i++) {
+               g.fill(Ui.circle(12.0 + i * 6.6, 12.0, 2.3));
+            }
+            break;
+         case "reply":
+         case "forward": {
+            if (name.equals("forward")) {
+               g.translate(24.0, 0.0);
+               g.scale(-1.0, 1.0);
+            }
+
+            pen(g, 2.4);
+            g.draw(open(9.4, 4.8, 3.4, 10.6, 9.4, 16.4));
+            Path2D p = open(4.4, 10.6, 13.0, 10.6);
+            p.curveTo(18.4, 10.6, 20.8, 13.6, 20.8, 19.4);
+            g.draw(p);
+            break;
+         }
+         case "map":
+            pen(g, 2.0);
+            g.draw(path(2.6, 6.2, 8.8, 3.6, 15.2, 6.2, 21.4, 3.6, 21.4, 17.8, 15.2, 20.4, 8.8, 17.8, 2.6, 20.4));
+            g.draw(open(8.8, 4.0, 8.8, 17.4));
+            g.draw(open(15.2, 6.6, 15.2, 20.0));
+            break;
+         case "news":
+            g.draw(Ui.round(3.0, 4.0, 18.0, 16.4, 3.2));
+            g.fill(Ui.round(6.4, 7.6, 5.4, 5.2, 1.0));
+            g.draw(open(14.8, 8.4, 17.6, 8.4));
+            g.draw(open(14.8, 12.2, 17.6, 12.2));
+            g.draw(open(6.8, 16.4, 17.6, 16.4));
+            break;
+         case "flag":
+            pen(g, 2.4);
+            g.draw(open(5.4, 3.4, 5.4, 21.0));
+            g.fill(path(6.4, 4.0, 20.2, 4.0, 16.6, 8.8, 20.2, 13.6, 6.4, 13.6));
+            break;
+         case "music":
+            pen(g, 2.2);
+            g.draw(open(9.2, 17.6, 9.2, 5.4, 19.4, 3.4, 19.4, 15.6));
+            g.fill(new java.awt.geom.Ellipse2D.Double(3.4, 14.8, 6.8, 5.6));
+            g.fill(new java.awt.geom.Ellipse2D.Double(13.6, 12.8, 6.8, 5.6));
+            break;
+         case "skull": {
+            Area a = new Area(new java.awt.geom.Ellipse2D.Double(3.0, 2.4, 18.0, 15.0));
+            a.add(new Area(Ui.round(7.4, 13.0, 9.2, 8.4, 1.8)));
+            a.subtract(new Area(Ui.circle(8.4, 10.4, 2.3)));
+            a.subtract(new Area(Ui.circle(15.6, 10.4, 2.3)));
+            a.subtract(new Area(new Rectangle2D.Double(10.0, 17.6, 1.0, 4.0)));
+            a.subtract(new Area(new Rectangle2D.Double(13.0, 17.6, 1.0, 4.0)));
+            g.fill(a);
+            break;
+         }
+         case "target":
+            pen(g, 2.0);
+            g.draw(Ui.circle(12.0, 12.0, 6.6));
+            g.fill(Ui.circle(12.0, 12.0, 2.6));
+            g.draw(open(12.0, 1.8, 12.0, 5.4));
+            g.draw(open(12.0, 18.6, 12.0, 22.2));
+            g.draw(open(1.8, 12.0, 5.4, 12.0));
+            g.draw(open(18.6, 12.0, 22.2, 12.0));
+            break;
+         case "minus":
+            pen(g, 2.4);
+            g.draw(open(4.0, 12.0, 20.0, 12.0));
+            break;
+         case "list":
+            pen(g, 2.4);
+            for (int i = 0; i < 3; i++) {
+               g.fill(Ui.circle(4.4, 6.0 + i * 6.0, 1.5));
+               g.draw(open(9.0, 6.0 + i * 6.0, 20.4, 6.0 + i * 6.0));
+            }
             break;
          case "plus":
             pen(g, 2.4);

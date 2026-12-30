@@ -7,7 +7,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload.Type;
 import net.minecraft.resources.Identifier;
 
 record Bytes(Type<Bytes> type, byte[] data) implements CustomPacketPayload {
-   private static final int LONGEST = 65536;
+   /** As much as the game itself lets a server send in one packet. A longer list would be cut and nobody could read it. */
+   static final int LONGEST = 1048576;
    static final Type<Bytes> APP = channel("app");
    static final Type<Bytes> VIDEO = channel("video");
    static final Type<Bytes> PHOTO = channel("photo");
@@ -21,7 +22,7 @@ record Bytes(Type<Bytes> type, byte[] data) implements CustomPacketPayload {
 
    static StreamCodec<RegistryFriendlyByteBuf, Bytes> codec(Type<Bytes> type) {
       return StreamCodec.of((buf, packet) -> buf.writeBytes(packet.data), buf -> {
-         byte[] data = new byte[Math.min(buf.readableBytes(), 65536)];
+         byte[] data = new byte[Math.min(buf.readableBytes(), LONGEST)];
          buf.readBytes(data);
          buf.skipBytes(buf.readableBytes());
          return new Bytes(type, data);

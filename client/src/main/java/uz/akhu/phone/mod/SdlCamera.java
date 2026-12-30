@@ -83,8 +83,8 @@ final class SdlCamera implements Webcam.Source {
             all.stream()
                .filter(s -> s.height() >= 240 && s.width() >= 160 && s.framerate_numerator() >= 5 * s.framerate_denominator())
                .min(
-                  Comparator.<SDL_CameraSpec>comparingInt(s -> -Math.min(60, s.framerate_numerator() / Math.max(1, s.framerate_denominator())))
-                     .thenComparingInt(s -> Math.abs(s.width() * s.height() - 640 * 480))
+                  Comparator.<SDL_CameraSpec>comparingInt(s -> -Math.min(30, s.framerate_numerator() / Math.max(1, s.framerate_denominator())))
+                     .thenComparingInt(s -> Math.abs(s.width() * s.height() - 1280 * 720))
                      .thenComparingInt(s -> s.format() == 1196444237 ? 1 : 0)
                )
                .ifPresent(
@@ -98,7 +98,7 @@ final class SdlCamera implements Webcam.Source {
          }
 
          if (want.width() == 0) {
-            want.colorspace(301991328).width(640).height(480).framerate_numerator(30).framerate_denominator(1);
+            want.colorspace(301991328).width(1280).height(720).framerate_numerator(30).framerate_denominator(1);
          }
 
          want.format(386930691);

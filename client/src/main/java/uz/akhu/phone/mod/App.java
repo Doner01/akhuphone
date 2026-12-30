@@ -40,6 +40,7 @@ import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import uz.akhu.phone.mod.ui.Host;
 import uz.akhu.phone.mod.ui.Phone;
+import uz.akhu.phone.mod.ui.Tones;
 
 final class App implements Host {
    private static final int PART = 28000;
@@ -68,6 +69,7 @@ final class App implements Host {
    private double zoom = 1.0;
    private volatile boolean typing;
    private volatile boolean plays;
+   private volatile boolean counts;
    private volatile boolean ringing;
    private volatile boolean small;
    private boolean home;
@@ -78,12 +80,17 @@ final class App implements Host {
    private List<Host.Chat> chats = List.of();
    private List<Host.Person> people = List.of();
    private final Map<String, List<Host.Line>> lines = new HashMap<>();
+   /** Whether older messages of a chat are on their way (false) or there are none (true). */
    private final Map<String, Boolean> older = new HashMap<>();
-   private final Deque<String[]> outbox = new ArrayDeque<>();
+   private final Deque<Link.Post> outbox = new ArrayDeque<>();
+   private final Server21 server21 = new Server21(this);
    private String problem = "";
    private Host.Call call;
    private boolean muted;
    private boolean canSeen;
+   private final LeadersClient leadersClient = new LeadersClient(this);
+   private boolean canChess;
+   private final ChessClient chessClient = new ChessClient((request, answer) -> this.ask("chess", request, answer));
    private boolean wide;
    private final Recorder recorder = new Recorder();
    private final Map<String, Clip> clips = new LinkedHashMap<String, Clip>(16, 0.75F, true) {
@@ -115,6 +122,7 @@ final class App implements Host {
    private final Map<String, Long> writing = new HashMap<>();
    private boolean refreshing;
    private Host.Cam cam = Host.Cam.OFF;
+   private Tones.Tone trying;
    private List<String> gallery;
 
    /** A sound of the game: its name, how loud it is here, and its pitch. */
@@ -178,6 +186,7 @@ final class App implements Host {
       try {
          what.run();
       } catch (RuntimeException var3) {
+         this.server21.failed(var3);
          AkhuPhoneMod.LOG.warn("Phone", var3);
       }
    }
@@ -195,6 +204,10 @@ final class App implements Host {
 
    boolean plays() {
       return this.plays;
+   }
+
+   boolean counts() {
+      return this.counts;
    }
 
    boolean typing() {
@@ -234,6 +247,9 @@ final class App implements Host {
    void visit() {
       this.run(() -> {
          this.me = null;
+         this.canChess = false;
+         this.chessClient.reset();
+         this.leadersClient.reset();
          this.asked = 0L;
          this.open.clear();
          this.chats = List.of();
@@ -248,6 +264,7 @@ final class App implements Host {
          this.writing.clear();
          this.calls = List.of();
          this.friends = Host.Friends.NONE;
+         this.server21.visit();
          this.holds.clear();
          this.waiting.clear();
          this.recordDrop();
@@ -261,7 +278,17 @@ final class App implements Host {
       });
    }
 
+   /** What is being written right now is finished first, so that no file is left half written. */
    void quit() {
+      try {
+         this.thread.execute(this.thread::shutdownNow);
+         this.thread.awaitTermination(2L, TimeUnit.SECONDS);
+      } catch (RejectedExecutionException e) {
+         return;
+      } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+      }
+
       this.thread.shutdownNow();
    }
 
@@ -302,6 +329,7 @@ final class App implements Host {
 
          this.typing = this.phone.typing();
          this.plays = this.phone.plays();
+         this.counts = this.phone.counts();
          this.glass.banner(this.phone.banner());
       } finally {
          // One bad picture must not freeze the phone.
@@ -314,6 +342,10 @@ final class App implements Host {
       boolean now = this.game.home();
       if (now != this.home) {
          this.home = now;
+         if (now) this.me = null;
+         this.canChess = false;
+         this.chessClient.reset();
+         this.leadersClient.reset();
          this.link.watch(this.shown && !this.home);
          if (this.shown && !this.home) {
             this.phone.again();
@@ -325,8 +357,7 @@ final class App implements Host {
       if (!this.home) {
          this.link.tick(true);
          if (!this.outbox.isEmpty() && !this.link.sending()) {
-            String[] text = this.outbox.poll();
-            this.link.send(text[0], text[1]);
+            this.link.send(this.outbox.poll());
          }
 
          String[] lost = this.link.returned();
@@ -346,11 +377,18 @@ final class App implements Host {
       } else if (this.me == null && System.currentTimeMillis() - this.asked > 3000L) {
          this.asked = System.currentTimeMillis();
          this.open.clear();
-         this.ask("hello", with("v", 4), a -> {
+         this.ask("hello", with("v", Link.VERSION, "chess", true), a -> {
             if (a.has("me")) {
                this.me = a.get("name").getAsString();
                this.id = a.get("me").getAsString();
                this.canSeen = a.has("seen");
+               this.canChess = a.has("chess") && a.get("chess").getAsBoolean();
+               if (a.has("chessInvites") && !this.get("quiet", "off").equals("on")) {
+                  for (var invite : a.getAsJsonArray("chessInvites")) {
+                     JsonObject invitation = invite.getAsJsonObject();
+                     this.phone.message("@" + invitation.get("chat").getAsString(), invitation.get("name").getAsString(), uz.akhu.phone.mod.ui.ChessWords.t("Chess invitation"));
+                  }
+               }
                this.server = a.has("version") ? a.get("version").getAsInt() : 1;
                if (this.get("quiet-away", "no").equals("yes")) {
                   // Changed while away from the server, so the server does not know it yet.
@@ -362,6 +400,8 @@ final class App implements Host {
 
                this.refresh();
                this.loadFriends();
+               this.server21.hello(a);
+               this.leadersClient.hello(a);
                if (a.has("holds")) {
                   a.getAsJsonObject("holds").entrySet().forEach(e -> this.holds.put(UUID.fromString(e.getKey()), e.getValue().getAsInt()));
                }
@@ -371,13 +411,17 @@ final class App implements Host {
                   this.phone.again();
                }
 
-               String[] left = this.link.unsent();
+               Link.Post left = this.link.unsent();
                if (left != null) {
                   this.outbox.addFirst(left);
                }
 
-               for (String[] text = this.outbox.poll(); text != null; text = this.outbox.poll()) {
-                  this.send(text[0], text[1]);
+               for (Link.Post post = this.outbox.poll(); post != null; post = this.outbox.poll()) {
+                  if (post.act() == null) {
+                     this.send(post.chat(), post.text());
+                  } else {
+                     this.act(post);
+                  }
                }
 
                this.ask("people", null, p -> {
@@ -418,13 +462,13 @@ final class App implements Host {
       }
    }
 
-   private static <T> List<T> list(JsonArray from, Class<T> type) {
+   static <T> List<T> list(JsonArray from, Class<T> type) {
       List<T> all = new ArrayList<>();
       from.forEach(e -> all.add((T)GSON.fromJson(e, type)));
       return all;
    }
 
-   private static JsonObject with(Object... pairs) {
+   static JsonObject with(Object... pairs) {
       JsonObject o = new JsonObject();
 
       for (int i = 0; i < pairs.length; i += 2) {
@@ -434,7 +478,7 @@ final class App implements Host {
       return o;
    }
 
-   private void ask(String what, JsonObject more, Consumer<JsonObject> answer) {
+   void ask(String what, JsonObject more, Consumer<JsonObject> answer) {
       JsonObject o = more == null ? new JsonObject() : more;
       o.addProperty("n", ++this.number);
       o.addProperty("do", what);
@@ -494,6 +538,15 @@ final class App implements Host {
                this.message(chat, o.get("name").getAsString(), Phone.words(line));
             }
             break;
+         case "chess":
+            String chessChat = o.get("chat").getAsString();
+            this.chessClient.invalidate(chessChat);
+            String chessAction = o.get("action").getAsString();
+            if ((chessAction.equals("invite") || chessAction.equals("move")) && !this.get("quiet", "off").equals("on")) {
+               this.phone.message("@" + chessChat, o.get("name").getAsString(), uz.akhu.phone.mod.ui.ChessWords.t(chessAction.equals("invite") ? "Chess invitation" : "Your turn in chess"));
+               this.sound("message");
+            }
+            break;
          case "noise":
             if (this.call != null && this.call.state().equals("on") && this.get("callsounds", "on").equals("on") && this.get("speaker", "on").equals("on")) {
                float loud = this.level();
@@ -522,8 +575,23 @@ final class App implements Host {
             break;
          case "deleted":
             long time = o.get("time").getAsLong();
-            this.lines.computeIfPresent(o.get("chat").getAsString(), (id, all) -> all.stream().filter(l -> l.time() != time).toList());
+            this.lines.computeIfPresent(o.get("chat").getAsString(), (id, all) -> all.stream().filter(l -> l.time() != time).map(l -> l.replyTo() == time ? l.unquoted() : l).toList());
             this.refresh();
+            break;
+         case "changed":
+            Host.Line now = GSON.fromJson(o.get("line"), Host.Line.class);
+            this.lines.computeIfPresent(o.get("chat").getAsString(), (id, all) -> all.stream().map(l -> l.time() == now.time() ? now : l).toList());
+            break;
+         case "news":
+            this.loadNews();
+            if (o.has("title") && !this.get("quiet", "off").equals("on")) {
+               this.phone.told("@news", Phone.said("Server news"), o.get("title").getAsString());
+               this.sound("message");
+            }
+            break;
+         case "reports":
+            this.server21.reported(o.get("count").getAsInt());
+            this.phone.told("@reports", Phone.said("Reports"), Phone.said("A player reported a problem"));
             break;
          case "gone":
             String left = o.get("chat").getAsString();
@@ -589,7 +657,9 @@ final class App implements Host {
          o.get("muted").getAsBoolean(),
          o.has("why") ? o.get("why").getAsString() : ""
       );
-      if (state.equals("on") && !before) {
+      if (state.equals("ringing")) {
+         this.ring(this.call, 0);
+      } else if (state.equals("on") && !before) {
          this.film.live(true);
          this.order("camera", "on", this.cam != Host.Cam.OFF);
          if (this.muted) {
@@ -609,6 +679,37 @@ final class App implements Host {
                this.changed();
             }
          }), 2L, TimeUnit.SECONDS);
+      }
+   }
+
+   /** Rings with the tone of this friend, note after note, until somebody answers or gives up. */
+   private void ring(Host.Call of, int note) {
+      if (this.call == of && !this.get("quiet", "off").equals("on")) {
+         Tones.Tone tone = Tones.of(this, of.id());
+         int wait = this.note(tone, note);
+         this.thread.schedule(() -> this.safe(() -> this.ring(of, note + 1 < tone.notes().length ? note + 1 : 0)), wait, TimeUnit.MILLISECONDS);
+      }
+   }
+
+   private int note(Tones.Tone tone, int note) {
+      if (tone.notes()[note] >= 0) {
+         this.sound("ring:" + tone.sound() + ":" + tone.notes()[note]);
+      }
+
+      return note + 1 < tone.notes().length ? tone.each() : Tones.PAUSE;
+   }
+
+   /** Plays a tone once, to choose one. A second one ends the first. */
+   @Override
+   public void tone(String id) {
+      this.trying = Tones.byId(id);
+      this.tryTone(this.trying, 0);
+   }
+
+   private void tryTone(Tones.Tone tone, int note) {
+      if (this.trying == tone && this.shown && note < tone.notes().length) {
+         int wait = this.note(tone, note);
+         this.thread.schedule(() -> this.safe(() -> this.tryTone(tone, note + 1)), wait, TimeUnit.MILLISECONDS);
       }
    }
 
@@ -690,15 +791,44 @@ final class App implements Host {
             this.coming.remove(id);
             ByteBuffer whole = ByteBuffer.allocate(Arrays.stream(all).mapToInt(p -> p.length).sum());
             Arrays.stream(all).forEach(whole::put);
-            if (clip) {
-               this.arrived(id, Clip.read(whole.array()));
-            } else {
-               this.photos.put(id, Pictures.read(whole.array()));
-            }
-
+            this.loaded(id, whole.array());
             this.changed();
          }
       });
+   }
+
+   /** A photo or a recording is here. */
+   private void loaded(String id, byte[] data) {
+      if (this.waiting.contains(id) || data.length > 4 && data[0] == 'A' && data[1] == 'K' && data[2] == 'C') {
+         this.arrived(id, Clip.read(data));
+      } else {
+         this.photos.put(id, Pictures.read(data));
+      }
+   }
+
+   /** Asks for a photo or a recording: the server itself, or from elsewhere through the link. */
+   private void fetch(String id) {
+      if (this.home) {
+         this.order("get", "photo", id);
+      } else if (this.link.modern()) {
+         this.link.file(id, data -> {
+            if (data != null) {
+               this.loaded(id, data);
+            } else if (this.waiting.remove(id)) {
+               this.phone.note("This recording cannot be played.");
+            } else {
+               // Perhaps only the connection was bad.
+               this.thread.schedule(() -> this.safe(() -> this.photos.remove(id, null)), 20L, TimeUnit.SECONDS);
+            }
+
+            this.changed();
+         });
+      }
+   }
+
+   @Override
+   public boolean loading(String id) {
+      return this.waiting.contains(id);
    }
 
    private void arrived(String id, Clip clip) {
@@ -752,7 +882,7 @@ final class App implements Host {
                }
 
                List<Host.Line> known = this.lines.getOrDefault(chat, List.of());
-               long from = fresh.isEmpty() ? Long.MAX_VALUE : fresh.getFirst().time();
+               long from = fresh.isEmpty() ? Long.MIN_VALUE : fresh.getFirst().time();
                this.lines.put(chat, Stream.concat(known.stream().filter(l -> l.time() < from), fresh.stream()).toList());
                this.refresh();
             }
@@ -844,6 +974,25 @@ final class App implements Host {
          this.told = this.holding;
          this.order("hold", "how", this.holding);
       }
+   }
+
+   @Override
+   public String leaderProblem() { return this.leadersClient.problem(); }
+
+   @Override
+   public String leaders(String game) { return this.leadersClient.view(game); }
+
+   @Override
+   public void leaderScore(String game, long score) { this.leadersClient.score(game, score); }
+
+   @Override
+   public String chess(String chat) {
+      return this.home && this.canChess && this.noExtras() == null ? this.chessClient.view(chat) : "";
+   }
+
+   @Override
+   public void chess(String chat, String action, String from, String to, String promotion) {
+      if (this.home && this.canChess && this.noExtras() == null) this.chessClient.send(chat, action, from, to, promotion);
    }
 
    private void loadFriends() {
@@ -969,22 +1118,188 @@ final class App implements Host {
    @Override
    public void older(String chat) {
       List<Host.Line> known = this.lines.get(chat);
-      if (this.home && known != null && !known.isEmpty() && this.older.putIfAbsent(chat, true) == null) {
-         this.ask(
-            "open",
-            with("chat", chat, "before", known.getFirst().time()),
-            a -> {
-               if (a.has("lines") && !a.getAsJsonArray("lines").isEmpty()) {
-                  this.lines
-                     .put(
-                        chat,
-                        Stream.concat(list(a.getAsJsonArray("lines"), Host.Line.class).stream(), this.lines.getOrDefault(chat, List.of()).stream()).toList()
-                     );
-                  this.older.remove(chat);
-               }
+      if (!this.home) {
+         this.link.older(chat);
+      } else if (known != null && !known.isEmpty() && this.older.putIfAbsent(chat, false) == null) {
+         this.ask("open", with("chat", chat, "before", known.getFirst().time(), "count", 200), a -> {
+            List<Host.Line> page = a.has("lines") ? list(a.getAsJsonArray("lines"), Host.Line.class) : null;
+            if (page == null) {
+               // The server was too busy. Without this the rest of the chat would never come.
+               this.thread.schedule(() -> this.safe(() -> this.older.remove(chat)), 1L, TimeUnit.SECONDS);
+            } else if (page.isEmpty()) {
+               this.older.put(chat, true);
+            } else {
+               List<Host.Line> have = this.lines.getOrDefault(chat, List.of());
+               long first = have.isEmpty() ? Long.MAX_VALUE : have.getFirst().time();
+               this.lines.put(chat, Stream.concat(page.stream().filter(l -> l.time() < first), have.stream()).toList());
+               this.older.remove(chat);
             }
-         );
+         });
       }
+   }
+
+   @Override
+   public boolean complete(String chat) {
+      List<Host.Line> known = this.lines.get(chat);
+      return this.home ? known != null && known.isEmpty() || this.older.getOrDefault(chat, false) : this.link.complete(chat);
+   }
+
+   @Override
+   public boolean features21() {
+      return this.home ? this.me != null && this.server >= Link.VERSION : this.link.modern();
+   }
+
+   @Override
+   public String noServer() {
+      return this.noExtras() != null ? this.noExtras() : (this.server < Link.VERSION ? "This needs a newer server." : null);
+   }
+
+   /** One of the actions of 2.1, straight to the server or through the link. */
+   private void act(Link.Post post) {
+      if (!this.home) {
+         this.outbox.add(post);
+      } else {
+         this.ask(post.act().get("do").getAsString(), post.act().deepCopy(), a -> {
+            if (!a.has("error")) {
+               if (post.done() != null) {
+                  post.done().run();
+               }
+            } else if (post.text() != null) {
+               this.phone.restore(post.chat(), post.text());
+            }
+         });
+      }
+   }
+
+   @Override
+   public void reply(String chat, long time, String text) {
+      this.act(new Link.Post(chat, text, with("do", "reply", "chat", chat, "time", time, "text", text), null));
+   }
+
+   @Override
+   public void react(String chat, long time, String emoji) {
+      this.act(new Link.Post(chat, null, with("do", "react", "chat", chat, "time", time, "emoji", emoji), null));
+   }
+
+   @Override
+   public void forward(String chat, long time, String to) {
+      this.act(new Link.Post(chat, null, with("do", "forward", "chat", chat, "time", time, "to", to), () -> this.phone.note("Forwarded")));
+   }
+
+   @Override
+   public void sendSpot(String chat, Host.MapPoint spot) {
+      this.spot(with("to", chat, "world", spot.world(), "x", spot.x(), "z", spot.z()));
+   }
+
+   @Override
+   public void sendDeath(String chat) {
+      this.spot(with("to", chat, "death", true));
+   }
+
+   private void spot(JsonObject what) {
+      if (this.noServer() != null) {
+         this.phone.note(this.noServer());
+      } else {
+         this.ask("spot", what, a -> {
+            if (!a.has("error")) {
+               this.phone.note("Sent");
+            }
+         });
+      }
+   }
+
+   @Override
+   public boolean atHome() {
+      return this.home;
+   }
+
+   @Override
+   public Host.MapView map() {
+      return this.server21.map(this.game.map());
+   }
+
+   @Override
+   public BufferedImage terrain(int x, int z, int step, int w, int h) {
+      return this.game.terrain(x, z, step, w, h);
+   }
+
+   @Override
+   public void loadMap() {
+      this.server21.loadMap();
+   }
+
+   @Override
+   public void shareLocation(boolean on) {
+      this.server21.share(on);
+   }
+
+   @Override
+   public String reportPreview(String description) {
+      return this.server21.preview(description);
+   }
+
+   @Override
+   public void sendReport(String description, Runnable done) {
+      this.server21.send(description, done);
+   }
+
+   @Override
+   public void copyReport(String description) {
+      this.game.copy(this.server21.preview(description));
+      this.phone.note("Copied");
+   }
+
+   @Override
+   public int reportCount() {
+      return this.server21.reportCount();
+   }
+
+   @Override
+   public List<Host.Report> reports() {
+      return this.server21.reports();
+   }
+
+   @Override
+   public void loadReports() {
+      this.server21.reports("reports", 0L);
+   }
+
+   @Override
+   public void openReport(long time) {
+      this.server21.open(time);
+   }
+
+   @Override
+   public void deleteReport(long time) {
+      this.server21.reports("report-delete", time);
+   }
+
+   @Override
+   public Host.News news() {
+      return this.server21.news();
+   }
+
+   @Override
+   public void loadNews() {
+      this.server21.loadNews();
+   }
+
+   @Override
+   public void postNews(String title, String text, Runnable done) {
+      this.ask("news-post", with("title", title, "text", text), a -> {
+         if (!a.has("error")) {
+            done.run();
+         }
+      });
+   }
+
+   @Override
+   public void deleteNews(long time) {
+      this.ask("news-delete", with("time", time), a -> this.loadNews());
+   }
+
+   String diagnostics() {
+      return this.game.diagnostics();
    }
 
    @Override
@@ -998,7 +1313,7 @@ final class App implements Host {
             }
          });
       } else {
-         this.outbox.add(new String[]{chat, text});
+         this.outbox.add(new Link.Post(chat, text));
       }
    }
 
@@ -1117,8 +1432,8 @@ final class App implements Host {
             this.photos.put(photo, clip == null ? null : clip.first());
          } else if (Files.exists(this.photoFile(photo))) {
                this.photos.put(photo, Pictures.read(Files.readAllBytes(this.photoFile(photo))));
-            } else if (this.home) {
-               this.order("get", "photo", photo);
+            } else {
+               this.fetch(photo);
             }
          } catch (IOException var3) {
             AkhuPhoneMod.LOG.debug("Photo", var3);
@@ -1278,8 +1593,8 @@ final class App implements Host {
       Clip clip = this.clip(id);
       this.wanted = id;
       if (clip == null) {
-         if (this.home && this.waiting.add(id)) {
-            this.order("get", "photo", id);
+         if ((this.home || this.link.modern()) && this.waiting.add(id)) {
+            this.fetch(id);
          }
       } else {
          this.wanted = "";
@@ -1550,6 +1865,11 @@ final class App implements Host {
    }
 
    @Override
+   public String key() {
+      return this.game.key();
+   }
+
+   @Override
    public void sound(String name) {
       if (this.get("sound", "on").equals("on")) {
          this.game.sound(name);
@@ -1599,6 +1919,10 @@ final class App implements Host {
          return "";
       }
 
+      default String key() {
+         return "K";
+      }
+
       /** Opens the microphone for a recording, or closes it. */
       void record(boolean on);
 
@@ -1610,6 +1934,24 @@ final class App implements Host {
       }
 
       default void camera(double zoom, boolean smooth) {
+      }
+
+      /** Where the player is and died last, without what the server knows. */
+      default Host.MapView map() {
+         return Host.MapView.EMPTY;
+      }
+
+      default BufferedImage terrain(int x, int z, int step, int w, int h) {
+         return null;
+      }
+
+      /** Puts a text where Ctrl+V finds it. */
+      default void copy(String text) {
+      }
+
+      /** The version of the mod and of the game, and the names of the other mods, as JSON. */
+      default String diagnostics() {
+         return "{}";
       }
    }
 }
