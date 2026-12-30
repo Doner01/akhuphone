@@ -100,6 +100,7 @@ public final class TwoPhoneServer implements AutoCloseable {
       ServicesManager services = mock(ServicesManager.class);
       when(services.load(HttpServer.class)).thenReturn(http);
       bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+      doReturn(folder.toFile()).when(plugin).getDataFolder();
       store = new Store(folder, Logger.getAnonymousLogger());
       channel = new AppChannel(plugin);
       calls = new Calls(plugin);
