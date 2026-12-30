@@ -111,7 +111,7 @@ public final class Phone {
    private static final double FLAT_H = 202.0;
    /** The pages with a light background, which dark mode turns dark. The others are dark anyway. */
    private static final java.util.Set<String> PAPERS = java.util.Set.of(
-      "chess", "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto",
+      "leaders", "chess", "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto",
       "search", "forward", "map", "news", "newspost", "report", "reportview", "reports", "reportopen", "ringtone"
    );
    /** The pages with a field to search in below the title. */
@@ -126,6 +126,7 @@ public final class Phone {
    private long touched;
    final GroupPages groups = new GroupPages(this);
    final FriendPages profiles = new FriendPages(this);
+   private final LeaderPages leaderPages = new LeaderPages(this);
    private final ChessPages chessPages = new ChessPages(this);
    private final CameraTools tools = new CameraTools(this);
    private final Talk talk = new Talk(this);
@@ -1027,6 +1028,9 @@ public final class Phone {
          case "clip":
             this.clip(g);
             break;
+         case "leaders":
+            this.leaderPages.draw(g);
+            break;
          case "chess":
             this.chessPages.draw(g);
             break;
@@ -1174,6 +1178,7 @@ public final class Phone {
    /** The names of buttons that are only an icon. Those with a word next to them are not here. */
    private static String tips(String id) {
       return switch (id.replaceAll("[0-9].*", "")) {
+         case "leaders" -> LeaderWords.t("Leaderboard");
          case "search" -> "Search";
          case "vcall", "pv" -> "Video call";
          case "call", "pc", "again" -> "Voice call";

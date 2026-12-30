@@ -50,6 +50,24 @@ class ChessServerTest {
    String state() { return act(a, "view", "").get("state").getAsString(); }
    Path file() throws Exception { try (var files = Files.list(folder.resolve("chess"))) { return files.filter(p -> p.toString().endsWith(".json")).findFirst().orElseThrow(); } }
 
+   long wins(UUID who) {
+      JsonObject state = new Leaders(plugin, folder).list(who, "chess");
+      return state.has("own") ? state.getAsJsonObject("own").get("score").getAsLong() : 0;
+   }
+   @Test void onlyRealWinsCountOnceNotDrawsOrAlreadyEndedGames() {
+      playing();
+      act(a, "move", "f2f3"); act(b, "move", "e7e5"); act(a, "move", "g2g4"); act(b, "move", "d8h4");
+      assertEquals(1, wins(b)); assertEquals(0, wins(a));
+      act(a, "view", ""); act(b, "view", "");
+      assertTrue(request(a, b, "resign", "", revision).has("error"));
+      server = new ChessServer(plugin, folder);
+      act(b, "view", ""); assertEquals(1, wins(b));
+      act(a, "invite", ""); act(b, "accept", ""); act(a, "offer", ""); act(b, "draw", "");
+      assertEquals(1, wins(b)); assertEquals(0, wins(a));
+      act(a, "invite", ""); act(b, "accept", ""); act(b, "resign", "");
+      assertEquals(1, wins(a)); assertEquals(1, wins(b));
+   }
+
    @Test void mutualFriendsOnlyAndBothBlockListsApplyEvenAfterAnInvite() {
       assertTrue(request(c, a, "invite", "", 0).has("error"));
       store.person(b).friends.clear();

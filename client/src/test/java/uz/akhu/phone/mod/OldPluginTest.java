@@ -62,6 +62,9 @@ class OldPluginTest extends TwoPhones {
       openBoth(); text(ann, bob, "hello");
       assertFalse(ann.get(() -> ann.app.features21()), "no replies, reactions or forwarding");
       assertEquals(NEWER, ann.get(() -> ann.app.noServer()));
+      assertEquals(NEWER, ann.get(() -> ann.app.leaderProblem()));
+      assertEquals("", ann.get(() -> ann.app.leaders("snake")));
+      ann.act(a -> a.leaderScore("snake", 22));
       assertEquals("", ann.get(() -> ann.app.chess(bob.who())), "the chess page says that it needs an updated server");
       ann.act(a -> {
          a.loadNews(); a.loadMap(); a.shareLocation(true);

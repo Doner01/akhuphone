@@ -45,6 +45,11 @@ final class AppChannel implements PluginMessageListener {
    private final Map<UUID, AppChannel.User> users = new HashMap<>();
    private Set<UUID> online = Set.of();
    private ChessServer chess;
+   private Leaders leaders;
+   private Leaders leaders() {
+      if (leaders == null) leaders = new Leaders(plugin, plugin.getDataFolder().toPath());
+      return leaders;
+   }
 
    AppChannel(PhonePlugin var1) {
       this.plugin = var1;
@@ -288,7 +293,8 @@ final class AppChannel implements PluginMessageListener {
 
       JsonObject var5;
       try {
-         var5 = var2.asks.take() ? this.serve(var1, var2, var4) : error("Slow down a little.");
+         boolean ranking = var4.has("do") && (var4.get("do").getAsString().equals("leaders") || var4.get("do").getAsString().equals("leader-score"));
+         var5 = (ranking ? var2.leaderRequests.take() : var2.asks.take()) ? this.serve(var1, var2, var4) : error("Slow down a little.");
       } catch (IllegalStateException | UnsupportedOperationException | NullPointerException | ClassCastException | IllegalArgumentException var8) {
          var5 = error("The phone did not understand that.");
       }
@@ -364,8 +370,9 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("version", Features.VERSION);
             this.plugin.features().hello(var1, var6);
             var6.addProperty("chess", true);
+            var6.addProperty("leaders", true);
             if (var3.has("chess") && var3.get("chess").getAsBoolean()) {
-               if (this.chess == null) this.chess = new ChessServer(this.plugin, this.plugin.getDataFolder().toPath());
+               if (this.chess == null) this.chess = new ChessServer(this.plugin, this.plugin.getDataFolder().toPath(), this.leaders());
                var6.add("chessInvites", this.chess.invitations(var4));
             }
             var2.version = var3.has("v") ? var3.get("v").getAsInt() : 1;
@@ -377,8 +384,11 @@ final class AppChannel implements PluginMessageListener {
             });
             var6.add("holds", holds);
             break;
+         case "leaders":
+         case "leader-score":
+            return this.leaders().request(var4, var3, var7.equals("leader-score"));
          case "chess":
-            if (this.chess == null) this.chess = new ChessServer(this.plugin, this.plugin.getDataFolder().toPath());
+            if (this.chess == null) this.chess = new ChessServer(this.plugin, this.plugin.getDataFolder().toPath(), this.leaders());
             JsonObject chessReply = this.chess.request(var4, var3);
             if (!chessReply.has("error") && var3.has("action") && !var3.get("action").getAsString().equals("view")) {
                UUID peer = UUID.fromString(var3.get("chat").getAsString());
@@ -746,6 +756,7 @@ final class AppChannel implements PluginMessageListener {
 
    private static final class User {
       final Limit asks = new Limit(30.0, 10.0);
+      final Limit leaderRequests = new Limit(12.0, 2.0);
       final Limit pictures = new Limit(10.0, 65.0);
       final Limit photos = new Limit(3.0, 0.1);
       JsonObject call;

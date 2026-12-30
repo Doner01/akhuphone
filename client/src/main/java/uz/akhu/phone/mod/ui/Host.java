@@ -253,6 +253,10 @@ public interface Host {
    /** Whether the phone is on its server, so that the map around the player is the map of the messages. */
    default boolean atHome() { return true; }
 
+   default String leaderProblem() { return noServer(); }
+   default String leaders(String game) { return "{}"; }
+   default void leaderScore(String game, long score) { }
+
    default String chess(String chat) { return ""; }
 
    default void chess(String chat, String action, String from, String to, String promotion) { }
