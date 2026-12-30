@@ -52,7 +52,7 @@ In a chat:
 
 The calculator takes digits from the keyboard too. From 64 up it also shows the number as shulker boxes, stacks and items.
 
-Games use the arrow keys or drags with the mouse. Closing the phone pauses them.
+Games use the arrow keys or drags with the mouse. Closing the phone pauses them. The cup in Games shows who on the server is best in each game and in chess.
 
 An icon without a text shows its name when the mouse is over it.
 
