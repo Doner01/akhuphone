@@ -51,27 +51,29 @@ In a chat:
 
 Games use the arrow keys or drags with the mouse. Closing the phone pauses them.
 
+An icon without a text shows its name when the mouse is over it.
+
 In Settings:
 
 - Dark mode and the language.
 - Only friends: others cannot write to you or call you. Hide "Seen": nobody sees when you read.
 - Game sounds in calls: both hear the mobs, doors and steps around the other one. Mute stops them too.
 - Microphone, and speaker or headphones.
-- Choose a Minecraft ringtone for each friend from their profile.
+- Ringing: one of eight sounds of the game for all calls, or another one for a friend in their profile.
 
 ## New phone apps in 2.1.0
 
-**Map** is a local surface map. It records only topmost blocks that this client has actually seen, using already loaded terrain and line-of-sight checks. Unknown places stay blank. It never asks the server for chunks or shows caves or ores. A location message opens the map. Your latest death point is private to you.
+**Map** is a local surface map. It draws the top blocks of the land that is loaded around you, like the map item of the game. Places where you have not been stay blank. It never asks the server for chunks, and it shows no caves, ores or players who do not share their place. In the Nether, where the top is a ceiling, nothing is drawn. A location message opens the map. Your latest death point is private to you.
 
 Location sharing starts **off**. Turning it on lets mutual, unblocked friends in the same world see your position while you are online. Turning it off, blocking someone, or ending the friendship removes access. Terrain is never shared.
 
-**Server news** is saved for offline players too. Only operators and players with `akhuphone.news` can post.
+**Server news** is saved for offline players too. Only operators and players with `akhuphone.news` can write or delete it.
 
-**Report a problem** shows the report before sending it. It includes a description, mod and Minecraft versions, installed mod IDs/versions and recent categorical phone errors—not chat history, coordinates, settings, keys or raw logs. Sensitive patterns in descriptions are redacted. Away from the server, use Copy instead. Reports are bounded and rate-limited, and are saved under `plugins/AkhuPhone/reports`.
+**Report a problem** shows the report before sending it. It includes a description, mod and Minecraft versions, installed mod IDs/versions and recent categorical phone errors—not chat history, coordinates, settings, keys or raw logs. Sensitive patterns in descriptions are redacted. Away from the server, use Copy instead. A player can send three at once and then one every ten minutes. Operators and players with `akhuphone.reports` read and delete them in the same app; they are also saved under `plugins/AkhuPhone/reports`.
 
 Photos, videos and voice messages can be loaded away from the server through the optional MegaArena relay, only from chats the player is currently allowed to open. File transfers use bounded chunks. Forwarding uses the same chat access, block and friends-only checks as sending.
 
-The existing 2.0.0 people, group, chat and photo files load without conversion. Reply/reaction/forward metadata is stored separately; the original chat line format is unchanged. Back up the plugin data folder before replacing a jar.
+The existing 2.0.0 people, group, chat and photo files load without conversion. Reply/reaction/forward metadata is stored separately; the original chat line format is unchanged. Back up the plugin data folder before replacing a jar: a 2.0.0 plugin started again on the same folder keeps only the last 100 messages of a chat.
 
 | Command | What it does |
 | --- | --- |
