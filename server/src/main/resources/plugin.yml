@@ -9,3 +9,7 @@ commands:
   phone:
     description: Get a phone, write or call somebody.
     usage: /phone
+permissions:
+  akhuphone.news:
+    description: Post server news to every phone.
+    default: op

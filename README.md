@@ -17,7 +17,7 @@ A phone for Minecraft 26.3: chats, groups, photos, voice and video calls, notes,
 | `client/` | Fabric mod, the phone itself | `mods` folder of every player. Needs Fabric Loader 0.20.1 or newer, nothing else |
 | `server/` | Paper plugin, keeps chats and connects calls | `plugins` folder of the server |
 
-Both need Java 25. Update both together.
+Both need Java 25. Updating both gives all features. A 2.1.0 mod also works with the 2.0.0 plugin, and a 2.0.0 mod works with the 2.1.0 plugin; new server features stay unavailable until the plugin is updated.
 
 AuthMe is optional: with it, the phone waits until the player has logged in. MegaArena is optional too: its web server lets players read and write chats while they are not on the server.
 
@@ -40,6 +40,9 @@ In People, click a name to write. Click the name at the top of a chat for the pr
 
 In a chat:
 
+- Open a message's actions to reply, react with ❤️ 😂 👍, or forward text or a photo.
+- Search looks through the chat, loading older pages as needed. The server retains up to 2,000 messages per chat instead of 100.
+- Chess is checked by the plugin, not by the other player's mod. Games between friends survive logout and server restarts.
 - With an empty text field the send button is a microphone: record a voice message of up to 60 seconds.
 - The pin sends your world and coordinates. It asks for a second click.
 - Point at your own message to delete it for everybody.
@@ -54,6 +57,21 @@ In Settings:
 - Only friends: others cannot write to you or call you. Hide "Seen": nobody sees when you read.
 - Game sounds in calls: both hear the mobs, doors and steps around the other one. Mute stops them too.
 - Microphone, and speaker or headphones.
+- Choose a Minecraft ringtone for each friend from their profile.
+
+## New phone apps in 2.1.0
+
+**Map** is a local surface map. It records only topmost blocks that this client has actually seen, using already loaded terrain and line-of-sight checks. Unknown places stay blank. It never asks the server for chunks or shows caves or ores. A location message opens the map. Your latest death point is private to you.
+
+Location sharing starts **off**. Turning it on lets mutual, unblocked friends in the same world see your position while you are online. Turning it off, blocking someone, or ending the friendship removes access. Terrain is never shared.
+
+**Server news** is saved for offline players too. Only operators and players with `akhuphone.news` can post.
+
+**Report a problem** shows the report before sending it. It includes a description, mod and Minecraft versions, installed mod IDs/versions and recent categorical phone errors—not chat history, coordinates, settings, keys or raw logs. Sensitive patterns in descriptions are redacted. Away from the server, use Copy instead. Reports are bounded and rate-limited, and are saved under `plugins/AkhuPhone/reports`.
+
+Photos, videos and voice messages can be loaded away from the server through the optional MegaArena relay, only from chats the player is currently allowed to open. File transfers use bounded chunks. Forwarding uses the same chat access, block and friends-only checks as sending.
+
+The existing 2.0.0 people, group, chat and photo files load without conversion. Reply/reaction/forward metadata is stored separately; the original chat line format is unchanged. Back up the plugin data folder before replacing a jar.
 
 | Command | What it does |
 | --- | --- |

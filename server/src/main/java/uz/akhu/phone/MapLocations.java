@@ -3,8 +3,6 @@ package uz.akhu.phone;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -40,7 +38,13 @@ final class MapLocations {
          if (on && this.sharing.size() >= 20000 && !this.sharing.contains(id))
             throw new IllegalArgumentException("Location sharing is full.");
          boolean changed = on ? this.sharing.add(id) : this.sharing.remove(id);
-         if (changed) this.save();
+         if (changed) {
+            try { this.save(); }
+            catch (IOException e) {
+               if (on) this.sharing.remove(id); else this.sharing.add(id);
+               throw e;
+            }
+         }
       }
       JsonObject result = new JsonObject();
       result.addProperty("sharing", this.sharing.contains(id));

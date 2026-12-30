@@ -92,6 +92,7 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
    private AppChannel app;
    private Groups groups;
    private Friends friends;
+   private MapLocations locations;
    private Predicate<Player> loggedIn = var0 -> true;
 
    public void onEnable() {
@@ -127,6 +128,11 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
       this.app = new AppChannel(this);
       this.groups = new Groups(this);
       this.friends = new Friends(this);
+      try {
+         this.locations = new MapLocations(this, this.getDataFolder().toPath());
+      } catch (IOException e) {
+         throw new IllegalStateException("Location privacy settings cannot be read", e);
+      }
       this.findAuthMe();
       NamespacedKey var1 = new NamespacedKey(this, "phone");
       Bukkit.removeRecipe(var1);
@@ -266,6 +272,10 @@ public final class PhonePlugin extends JavaPlugin implements Listener {
 
    Friends friends() {
       return this.friends;
+   }
+
+   MapLocations locations() {
+      return this.locations;
    }
 
    Groups groups() {
