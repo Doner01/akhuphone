@@ -170,7 +170,7 @@ final class AppChannel implements PluginMessageListener {
          JsonObject var4 = new JsonObject();
          var4.addProperty("chat", var2.toString());
          var4.addProperty("name", this.plugin.store().name(var2));
-         var4.add("line", GSON.toJsonTree(this.line(var1.getUniqueId(), var3)));
+         var4.add("line", GSON.toJsonTree(this.plugin.features().line(var1.getUniqueId(), var2, var3)));
          this.event(var1, "message", var4);
          return true;
       }
@@ -236,8 +236,15 @@ final class AppChannel implements PluginMessageListener {
    record Recent(String id, String name, boolean online, long time, String text, boolean mine) {
    }
 
-   private Relay.Line line(UUID var1, Store.Message var2) {
-      return new Relay.Line(var2.time(), this.plugin.store().name(var2.from()), var2.from().equals(var1), String.valueOf(var2.kind()), var2.text());
+   /** Tells one player with the mod about something. */
+   void tell(UUID who, String event, JsonObject what) {
+      if (this.has(who)) {
+         this.event(Bukkit.getPlayer(who), event, what);
+      }
+   }
+
+   Set<UUID> phones() {
+      return Set.copyOf(this.users.keySet());
    }
 
    public void onPluginMessageReceived(String var1, Player var2, byte[] var3) {
@@ -326,7 +333,7 @@ final class AppChannel implements PluginMessageListener {
       }
    }
 
-   private static JsonObject error(String var0) {
+   static JsonObject error(String var0) {
       JsonObject var1 = new JsonObject();
       var1.addProperty("error", var0);
       return var1;
@@ -344,7 +351,8 @@ final class AppChannel implements PluginMessageListener {
             var6.addProperty("name", var1.getName());
             var6.addProperty("quiet", var5.person(var4).quiet);
             var6.addProperty("seen", true);
-            var6.addProperty("version", 6);
+            var6.addProperty("version", Features.VERSION);
+            this.plugin.features().hello(var1, var6);
             var2.version = var3.has("v") ? var3.get("v").getAsInt() : 1;
             JsonObject holds = new JsonObject();
             this.users.forEach((id, user) -> {
@@ -370,13 +378,8 @@ final class AppChannel implements PluginMessageListener {
             }
 
             var6.addProperty("chat", var18.toString());
-            var6.add(
-               "lines", GSON.toJsonTree(var12.subList(Math.max(0, var12.size() - 60), var12.size()).stream().map(var2x -> this.line(var4, var2x)).toList())
-            );
-
-            while (GSON.toJson(var6).getBytes(StandardCharsets.UTF_8).length > 60000) {
-               var6.getAsJsonArray("lines").remove(0);
-            }
+            int most = var3.has("count") ? Math.clamp(var3.get("count").getAsInt(), 1, Features.PAGE) : LINES;
+            var6.add("lines", Features.fitting(this.plugin.features().lines(var4, var18, var12.subList(Math.max(0, var12.size() - most), var12.size()), true), 58000));
             break;
          case "seen":
             this.plugin.read(var4, this.known(var4, var3, "chat"));
@@ -575,7 +578,8 @@ final class AppChannel implements PluginMessageListener {
             }
             break;
          default:
-            return error("This needs a newer server.");
+            JsonObject more = this.plugin.features().serve(var4, var7, var3, false);
+            return more == null ? error("This needs a newer server.") : more;
       }
 
       return var6;
@@ -590,7 +594,8 @@ final class AppChannel implements PluginMessageListener {
       }
    }
 
-   private boolean sees(UUID var1, String var2) {
+   /** Whether a photo or a recording is in one of the chats of this player. */
+   boolean sees(UUID var1, String var2) {
       return this.plugin
          .store()
          .partners(var1)

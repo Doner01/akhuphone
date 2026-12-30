@@ -37,11 +37,15 @@ import org.bukkit.configuration.file.YamlConfiguration;
 final class Store {
    static final UUID ALL = new UUID(0L, 0L);
    static final int PHOTOS = 24;
-   private static final int KEEP = 100;
+   /** How many messages of a chat stay. Until 2.0 it was 100. */
+   static final int KEEP = 2000;
+   /** So many old lines may wait in a file before it is written anew. */
+   private static final int SPARE = 200;
    private final Path chatFolder;
    private final Path peopleFolder;
    private final Path photoFolder;
    private final Path groupFolder;
+   private final Path extraFolder;
    private final Logger log;
    private final Map<String, List<Store.Message>> chats = new HashMap<>();
    private final Map<UUID, Store.Person> people = new HashMap<>();
@@ -60,6 +64,7 @@ final class Store {
       }
    };
    private final Map<String, Integer> old = new HashMap<>();
+   private final Map<String, Map<Long, Store.Extra>> extras = new HashMap<>();
    private boolean damaged;
    private final Map<String, byte[]> kept = new HashMap<>();
    private final ExecutorService disk = Executors.newSingleThreadExecutor(var0 -> new Thread(var0, "AkhuPhone saving"));
@@ -70,6 +75,7 @@ final class Store {
       this.peopleFolder = Files.createDirectories(var1.resolve("people"));
       this.photoFolder = Files.createDirectories(var1.resolve("photos"));
       this.groupFolder = Files.createDirectories(var1.resolve("groups"));
+      this.extraFolder = Files.createDirectories(var1.resolve("extras"));
 
       for (Path file : files(this.groupFolder)) {
          this.readGroup(file);
@@ -77,6 +83,10 @@ final class Store {
 
       for (Path var4 : files(this.chatFolder)) {
          this.readChat(var4);
+      }
+
+      for (Path file : files(this.extraFolder)) {
+         this.readExtras(file);
       }
 
       for (Path var8 : files(this.peopleFolder)) {
@@ -145,13 +155,81 @@ final class Store {
          }
       }
 
-      if (var3 || var2.size() > 100) {
-         var2 = new ArrayList<>(var2.subList(Math.max(0, var2.size() - 100), var2.size()));
+      if (var3 || var2.size() > KEEP) {
+         var2 = new ArrayList<>(var2.subList(Math.max(0, var2.size() - KEEP), var2.size()));
          replace(var1, String.join("", var2.stream().map(Store::line).toList()));
       }
 
       this.chats.put(var1.getFileName().toString(), var2);
       this.connect(var1.getFileName().toString());
+   }
+
+   /** Answers, reactions and forwarded messages. They have files of their own, so a 2.0 plugin still reads the chats. */
+   private void readExtras(Path file) throws IOException {
+      String chat = file.getFileName().toString();
+      Set<Long> times = new HashSet<>();
+      this.chats.getOrDefault(chat, List.of()).forEach(line -> times.add(line.time));
+      Map<Long, Store.Extra> all = new HashMap<>();
+      int lines = 0;
+
+      for (String line : new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\n")) {
+         try {
+            String[] part = line.split(" ");
+            long time = Long.parseLong(part[0]);
+            lines++;
+            if (times.contains(time)) {
+               Store.Extra extra = all.computeIfAbsent(time, t -> new Store.Extra());
+               switch (part[1]) {
+                  case "r" -> extra.replyTo = Long.parseLong(part[2]);
+                  case "f" -> extra.forwarded = true;
+                  case "+" -> extra.reactions.put(UUID.fromString(part[2]), part[3]);
+                  case "-" -> extra.reactions.remove(UUID.fromString(part[2]));
+                  default -> throw new IllegalArgumentException();
+               }
+            }
+         } catch (RuntimeException e) {
+            if (!line.isBlank()) {
+               this.log.warning("Skipped a damaged line in extras/" + chat);
+            }
+         }
+      }
+
+      all.values().removeIf(Store.Extra::empty);
+      this.extras.put(chat, all);
+      StringBuilder text = new StringBuilder();
+      all.forEach((time, extra) -> text.append(extra.lines(time)));
+      if (text.isEmpty()) {
+         Files.deleteIfExists(file);
+      } else if (lines > text.chars().filter(c -> c == '\n').count()) {
+         replace(file, text.toString());
+      }
+   }
+
+   /** What belongs to this message besides its text, or null. */
+   Store.Extra extra(UUID me, UUID chat, long time) {
+      return this.extras.getOrDefault(this.key(me, chat), Map.of()).get(time);
+   }
+
+   private void extra(String chat, String line) {
+      this.later(() -> Files.writeString(this.extraFolder.resolve(chat), line, StandardOpenOption.CREATE, StandardOpenOption.APPEND));
+   }
+
+   /** Reacts to a message. The same reaction again takes it back. */
+   void react(UUID me, UUID chat, long time, String emoji) {
+      String key = this.key(me, chat);
+      Map<Long, Store.Extra> all = this.extras.computeIfAbsent(key, k -> new HashMap<>());
+      Store.Extra extra = all.computeIfAbsent(time, t -> new Store.Extra());
+      if (emoji.equals(extra.reactions.get(me))) {
+         extra.reactions.remove(me);
+         this.extra(key, time + " - " + me + "\n");
+      } else {
+         extra.reactions.put(me, emoji);
+         this.extra(key, time + " + " + me + " " + emoji + "\n");
+      }
+
+      if (extra.empty()) {
+         all.remove(time);
+      }
    }
 
    private void readPerson(Path var1) throws IOException {
@@ -221,7 +299,9 @@ final class Store {
       this.groups.remove(group.id);
       this.chats.remove(chat);
       this.old.remove(chat);
+      this.extras.remove(chat);
       this.later(() -> {
+         Files.deleteIfExists(this.extraFolder.resolve(chat));
          Files.deleteIfExists(this.groupFolder.resolve(group.id + ".yml"));
          Files.deleteIfExists(this.chatFolder.resolve(chat));
       });
@@ -349,7 +429,11 @@ final class Store {
       }
    }
 
-   Store.Message add(UUID var1, UUID var2, char var3, String var4) {
+   Store.Message add(UUID to, UUID from, char kind, String text) {
+      return this.add(to, from, kind, text, 0L, false);
+   }
+
+   Store.Message add(UUID var1, UUID var2, char var3, String var4, long replyTo, boolean forwarded) {
       String var5 = key(var2, var1);
       List<Store.Message> var6 = this.chats.computeIfAbsent(var5, name -> {
          this.connect(name);
@@ -358,9 +442,17 @@ final class Store {
       long var7 = Math.max(System.currentTimeMillis(), var6.isEmpty() ? 0L : var6.getLast().time + 1L);
       Store.Message var9 = new Store.Message(var7, var2, var3, var4);
       var6.add(var9);
-      if (var6.size() > 100) {
-         var6.removeFirst();
-         if (this.old.merge(var5, 1, Integer::sum) >= 100) {
+      if (replyTo != 0L || forwarded) {
+         Store.Extra extra = new Store.Extra();
+         extra.replyTo = replyTo;
+         extra.forwarded = forwarded;
+         this.extras.computeIfAbsent(var5, k -> new HashMap<>()).put(var7, extra);
+         this.extra(var5, extra.lines(var7));
+      }
+
+      if (var6.size() > KEEP) {
+         this.extras.getOrDefault(var5, new HashMap<>()).remove(var6.removeFirst().time);
+         if (this.old.merge(var5, 1, Integer::sum) >= SPARE) {
             this.old.remove(var5);
             String var11 = String.join("", var6.stream().map(Store::line).toList());
             this.later(() -> replace(this.chatFolder.resolve(var5), var11));
@@ -402,6 +494,7 @@ final class Store {
       } else {
          all.remove(line);
          this.old.remove(key);
+         this.extras.getOrDefault(key, new HashMap<>()).remove(time);
          String text = String.join("", all.stream().map(Store::line).toList());
          this.later(() -> replace(this.chatFolder.resolve(key), text));
          if (file(line.kind)) {
@@ -416,7 +509,13 @@ final class Store {
       List<UUID> var2 = new ArrayList<>(List.of(ALL));
       var2.addAll(this.partners.getOrDefault(var1, Set.of()));
       this.groupsOf(var1).forEach(group -> var2.add(group.id));
-      var2.sort(Comparator.<UUID>comparingLong(var2x -> this.chat(var1, var2x).isEmpty() ? 0L : this.chat(var1, var2x).getLast().time).reversed());
+      Map<UUID, Long> last = new HashMap<>();
+      for (UUID other : var2) {
+         List<Store.Message> all = this.chat(var1, other);
+         last.put(other, all.isEmpty() ? 0L : all.getLast().time);
+      }
+
+      var2.sort(Comparator.<UUID>comparingLong(last::get).reversed());
       return var2;
    }
 
@@ -518,6 +617,52 @@ final class Store {
       });
    }
 
+   /** A part of a file: how big all of it is, and the bytes from there on. */
+   record Part(long size, byte[] data) {
+   }
+
+   /** Reads a part of a photo, a video or a voice message. Null when it is gone. Waits for the disk, so never on the main thread. */
+   Store.Part part(String id, long from, int most) throws IOException {
+      try {
+         return this.disk.submit(() -> {
+            Path file = this.photoFolder.resolve(id);
+            if (!jpeg(id) || !Files.exists(file)) {
+               return null;
+            }
+
+            try (java.nio.channels.FileChannel in = java.nio.channels.FileChannel.open(file)) {
+               long size = in.size();
+               if (from < 0L || from >= size) {
+                  return null;
+               }
+
+               java.nio.ByteBuffer data = java.nio.ByteBuffer.allocate((int)Math.min(most, size - from));
+               while (data.hasRemaining() && in.read(data, from + data.position()) > 0) {
+               }
+
+               return new Store.Part(size, java.util.Arrays.copyOf(data.array(), data.position()));
+            }
+         }).get(5L, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+         throw new IOException(e);
+      } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | java.util.concurrent.RejectedExecutionException e) {
+         throw new IOException(e);
+      }
+   }
+
+   /** Saves a small file of another part of the plugin, in turn with everything else. */
+   void write(Path file, String text) {
+      this.later(() -> {
+         Files.createDirectories(file.getParent());
+         replace(file, text);
+      });
+   }
+
+   void erase(Path file) {
+      this.later(() -> Files.deleteIfExists(file));
+   }
+
    int[] photo(String var1) {
       if (jpeg(var1)) {
          return null;
@@ -547,6 +692,31 @@ final class Store {
    }
 
    record Message(long time, UUID from, char kind, String text) {
+   }
+
+   static final class Extra {
+      /** The time of the message this one answers, or 0. */
+      long replyTo;
+      boolean forwarded;
+      final Map<UUID, String> reactions = new LinkedHashMap<>();
+
+      boolean empty() {
+         return this.replyTo == 0L && !this.forwarded && this.reactions.isEmpty();
+      }
+
+      private String lines(long time) {
+         StringBuilder out = new StringBuilder();
+         if (this.replyTo != 0L) {
+            out.append(time).append(" r ").append(this.replyTo).append('\n');
+         }
+
+         if (this.forwarded) {
+            out.append(time).append(" f\n");
+         }
+
+         this.reactions.forEach((who, emoji) -> out.append(time).append(" + ").append(who).append(' ').append(emoji).append('\n'));
+         return out.toString();
+      }
    }
 
    static final class Person {

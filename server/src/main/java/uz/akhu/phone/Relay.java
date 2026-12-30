@@ -1,6 +1,7 @@
 package uz.akhu.phone;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpExchange;
@@ -53,6 +54,10 @@ final class Relay implements PluginMessageListener {
    private static final int BIGGEST = 4096;
    private static final int KEYS = 3;
    private static final int CHATS = 50;
+   /** So many messages a phone elsewhere gets every few seconds. */
+   private static final int LINES = 100;
+   /** A part of a file. Written as text and with everything around it, it fits into the half megabyte a phone takes. */
+   private static final int PART = 240000;
    private static final int PEOPLE = 500;
    private static final long AHEAD = 60000L;
    private static final long UNUSED = TimeUnit.DAYS.toMillis(30L);
@@ -62,6 +67,7 @@ final class Relay implements PluginMessageListener {
    private final SecureRandom random = new SecureRandom();
    private final Map<String, Relay.Key> keys = new ConcurrentHashMap<>();
    private final Map<UUID, Limit> asking = new ConcurrentHashMap<>();
+   private final Map<UUID, Limit> loading = new ConcurrentHashMap<>();
    private final Map<UUID, Limit> writing = new ConcurrentHashMap<>();
    private final Map<UUID, KeyPair> offers = new HashMap<>();
    private final Set<UUID> offered = new HashSet<>();
@@ -290,21 +296,28 @@ final class Relay implements PluginMessageListener {
                return;
             }
 
-            if (!this.asking.computeIfAbsent(var4.player, var0 -> new Limit(15.0, 2.0)).take()) {
+            long var17 = var5.getLong();
+            Relay.Ask var9;
+            try {
+               var9 = GSON.fromJson(StandardCharsets.UTF_8.decode(var5).toString(), Relay.Ask.class);
+            } catch (JsonParseException e) {
+               var9 = null;
+            }
+
+            // Big files come in many parts, so they are counted apart from the chats.
+            boolean file = var9 != null && var9.file != null;
+            Limit limit = file
+               ? this.loading.computeIfAbsent(var4.player, id -> new Limit(40.0, 4.0))
+               : this.asking.computeIfAbsent(var4.player, id -> new Limit(15.0, 2.0));
+            if (!limit.take()) {
                var1.sendResponseHeaders(429, -1L);
             } else {
-               long var17 = var5.getLong();
                Relay.Answer var8;
                if (!this.fresh(var4, var17)) {
-                  var8 = new Relay.Answer(var4.last, null, false, null, null, null, null);
+                  var8 = Relay.Answer.only(var4.last, null);
                } else {
-                  try {
-                     Relay.Ask var9 = (Relay.Ask)GSON.fromJson(StandardCharsets.UTF_8.decode(var5).toString(), Relay.Ask.class);
-                     var8 = var9 == null ? null : this.onMain(var4.player, var9);
-                  } catch (JsonParseException var15) {
-                     var8 = null;
-                  }
-
+                  Relay.Ask ask = var9;
+                  var8 = ask == null ? null : (file ? this.file(var4.player, ask) : this.onMain(() -> this.serve(var4.player, ask)));
                   if (var8 == null) {
                      var1.sendResponseHeaders(403, -1L);
                      return;
@@ -334,11 +347,24 @@ final class Relay implements PluginMessageListener {
       }
    }
 
-   private Relay.Answer onMain(UUID var1, Relay.Ask var2) throws IOException {
-      Future var3 = Bukkit.getScheduler().callSyncMethod(this.plugin, () -> this.serve(var1, var2));
+   /** A part of a photo or a recording, for somebody who may see it right now. */
+   private Relay.Answer file(UUID me, Relay.Ask ask) throws IOException {
+      Boolean sees = this.onMain(() -> Bukkit.getOfflinePlayer(me).isBanned() ? null : (Boolean)this.plugin.app().sees(me, ask.file));
+      if (sees == null) {
+         return null;
+      }
+
+      Store.Part part = sees ? this.plugin.store().part(ask.file, ask.from, PART) : null;
+      return part == null
+         ? Relay.Answer.only(0L, "This photo is gone.")
+         : new Relay.Answer(0L, null, false, null, null, null, null, Features.VERSION, null, ask.file, part.size(), ask.from, java.util.Base64.getEncoder().encodeToString(part.data()));
+   }
+
+   private <T> T onMain(java.util.concurrent.Callable<T> what) throws IOException {
+      Future<T> var3 = Bukkit.getScheduler().callSyncMethod(this.plugin, what);
 
       try {
-         return (Relay.Answer)var3.get(3L, TimeUnit.SECONDS);
+         return var3.get(3L, TimeUnit.SECONDS);
       } catch (InterruptedException var5) {
          Thread.currentThread().interrupt();
          throw new IOException(var5);
@@ -375,22 +401,33 @@ final class Relay implements PluginMessageListener {
             }
          }
 
-         UUID var8 = chat(var2.open);
-         List var9 = null;
-         if (var8 != null && var3.reaches(var1, var8) && !var8.equals(var1)) {
-            this.plugin.read(var1, var8);
-            var9 = var3.chat(var1, var8)
-               .stream()
-               .filter(var1x -> var1x.time() > var2.since)
-               .map(
-                  var2x -> new Relay.Line(
-                     var2x.time(), var3.name(var2x.from()), var2x.from().equals(var1), String.valueOf(var2x.kind()), Store.file(var2x.kind()) ? "" : var2x.text()
-                  )
-               )
-               .toList();
+         if (var2.act != null) {
+            try {
+               String what = var2.act.get("do").getAsString();
+               JsonObject did = this.writing.computeIfAbsent(var1, id -> new Limit(5.0, 0.5)).take()
+                  ? this.plugin.features().serve(var1, what, var2.act, true)
+                  : AppChannel.error("Slow down a little.");
+               var6 = did == null ? "This works on AKHU SMP only." : (did.has("error") ? did.get("error").getAsString() : null);
+            } catch (IllegalStateException | UnsupportedOperationException | NullPointerException | ClassCastException | IllegalArgumentException e) {
+               var6 = "The phone did not understand that.";
+            }
          }
 
-         return new Relay.Answer(0L, var6, var3.person(var1).quiet, this.chats(var1), var2.people ? this.people(var1) : null, var2.open, var9);
+         UUID var8 = chat(var2.open);
+         com.google.gson.JsonArray var9 = null;
+         if (var8 != null && var3.reaches(var1, var8) && !var8.equals(var1)) {
+            this.plugin.read(var1, var8);
+            // A 2.0 phone takes half a megabyte at most and knows nothing about older pages, so it gets the last hundred as before.
+            boolean older = var2.before > 0L;
+            List<Store.Message> all = var3.chat(var1, var8).stream().filter(line -> older ? line.time() < var2.before : line.time() > var2.since).toList();
+            all = all.subList(Math.max(0, all.size() - (older ? Features.PAGE : LINES)), all.size());
+            var9 = Features.fitting(this.plugin.features().lines(var1, var8, all, var2.v >= Features.VERSION), 200000);
+         }
+
+         return new Relay.Answer(
+            0L, var6, var3.person(var1).quiet, this.chats(var1), var2.people ? this.people(var1) : null, var2.open, var9,
+            Features.VERSION, var2.before > 0L ? var2.before : null, null, null, null, null
+         );
       }
    }
 
@@ -430,7 +467,7 @@ final class Relay implements PluginMessageListener {
          .toList();
    }
 
-   private static String last(Store.Message line) {
+   static String last(Store.Message line) {
       return switch (line.kind()) {
          case 'p' -> "Photo";
          case 'v' -> "Video";
@@ -443,10 +480,18 @@ final class Relay implements PluginMessageListener {
       return var0.codePointCount(0, var0.length()) <= 60 ? var0 : var0.substring(0, var0.offsetByCodePoints(0, 60)) + "...";
    }
 
-   record Answer(long last, String error, boolean quiet, List<Relay.Chat> chats, List<Relay.Someone> people, String open, List<Relay.Line> lines) {
+   /** The fields from "version" on are new in 2.1. Older phones do not look at them. */
+   record Answer(
+      long last, String error, boolean quiet, List<Relay.Chat> chats, List<Relay.Someone> people, String open, com.google.gson.JsonArray lines,
+      Integer version, Long before, String file, Long size, Long from, String part
+   ) {
+      static Relay.Answer only(long last, String error) {
+         return new Relay.Answer(last, error, false, null, null, null, null, Features.VERSION, null, null, null, null, null);
+      }
    }
 
-   record Ask(String open, long since, boolean people, String to, String text) {
+   /** The fields from "v" on are new in 2.1. */
+   record Ask(String open, long since, boolean people, String to, String text, int v, long before, JsonObject act, String file, long from) {
    }
 
    record Chat(String id, String name, boolean online, int unread, long time, String last, boolean mine, boolean group) {
@@ -474,7 +519,11 @@ final class Relay implements PluginMessageListener {
       }
    }
 
-   record Line(long time, String from, boolean mine, String kind, String text) {
+   /** What is empty is null, so it takes no room on the way. */
+   record Line(
+      long time, String from, boolean mine, String kind, String text,
+      Long replyTo, String replyFrom, String replyText, Map<String, Integer> reactions, String reacted, Boolean forwarded
+   ) {
    }
 
    record Someone(String id, String name, boolean online) {

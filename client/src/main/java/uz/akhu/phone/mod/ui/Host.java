@@ -152,56 +152,94 @@ public interface Host {
    default void zoom(double to) {
    }
 
-   /** Negotiated server support; old hosts keep every 2.0 action working. */
+   /** Whether answers, reactions and forwarding work: the server knows them, here or through the link from elsewhere. */
    default boolean features21() { return false; }
+
+   /** Why news, reports and shared locations do not work right now, or null. */
+   default String noServer() { return "This needs a newer server."; }
 
    default void reply(String chat, long time, String text) { }
 
+   /** Reacts to a message. The same reaction again takes it back. */
    default void react(String chat, long time, String emoji) { }
 
    default void forward(String chat, long time, String to) { }
 
+   /** Whether there is nothing older in this chat than what is loaded. */
+   default boolean complete(String chat) { return true; }
+
+   /** Whether this photo or recording is on its way. */
+   default boolean loading(String id) { return false; }
+
+   /** Plays a ringing tone once. */
+   default void tone(String id) { }
+
    default MapView map() { return MapView.EMPTY; }
+
+   /** The ground with x and z in the upper left corner and so many blocks in every pixel, or null. Unknown places are clear. */
+   default BufferedImage terrain(int x, int z, int step, int w, int h) { return null; }
 
    default void loadMap() { }
 
    default void shareLocation(boolean on) { }
 
-   /** A location message, using the server's existing world and x/y/z encoding. */
-   default void mapPlace(String place) { }
-
-   /** The exact sanitized payload that sendReport/copyReport will use. */
+   /** Everything a report carries, in the words the server gets. */
    default String reportPreview(String description) { return ""; }
 
-   default void sendReport(String description, Consumer<String> done) { }
+   default void sendReport(String description, Runnable done) { }
 
    default void copyReport(String description) { }
+
+   /** How many reports wait, or -1 for players who may not read them. */
+   default int reportCount() { return -1; }
+
+   default List<Report> reports() { return List.of(); }
+
+   default void loadReports() { }
+
+   /** Gets the whole report, with the mods. */
+   default void openReport(long time) { }
+
+   default void deleteReport(long time) { }
+
+   default News news() { return News.NONE; }
+
+   default void loadNews() { }
+
+   default void postNews(String title, String text, Runnable done) { }
+
+   default void deleteNews(long time) { }
+
+   record NewsItem(long time, String from, String title, String text) { }
+
+   /** News, the newest first, and whether this player may write some. */
+   record News(List<NewsItem> news, boolean post) {
+      public static final News NONE = new News(List.of(), false);
+   }
+
+   /** Mods and errors are null until the report is opened. */
+   record Report(long time, String from, String text, String mod, String minecraft, List<String> mods, List<String> errors) {
+      /** The whole report as a text. It is in English, for the owner of the server. */
+      public static String words(Report r) {
+         return r.text + "\n\nAkhuPhone " + r.mod + ", Minecraft " + r.minecraft
+            + (r.errors == null ? "" : "\nPhone errors: " + (r.errors.isEmpty() ? "none" : String.join(", ", r.errors)))
+            + (r.mods == null ? "" : "\nMods: " + (r.mods.isEmpty() ? "none" : String.join(", ", r.mods)));
+      }
+   }
+
+   record MapFriend(String id, String name, int x, int z) { }
+
+   record MapPoint(String world, int x, int y, int z) { }
+
+   /** Where the player is, who shares where they are, and where the player died last. Without a world its name is empty. */
+   record MapView(String world, int x, int y, int z, List<MapFriend> friends, boolean sharing, MapPoint death) {
+      public static final MapView EMPTY = new MapView("", 0, 0, 0, List.of(), false, null);
+      public MapView { friends = friends == null ? List.of() : List.copyOf(friends); }
+   }
 
    default String chess(String chat) { return ""; }
 
    default void chess(String chat, String action, String from, String to, String promotion) { }
-
-   default String news() { return ""; }
-
-   default void loadNews() { }
-
-   default void postNews(String title, String text) { }
-
-   default void seenNews(long time) { }
-
-   record MapFriend(String name, int x, int z) { }
-
-   record MapPoint(String world, int x, int z) { }
-
-   record MapView(BufferedImage terrain, String world, int x, int z, List<MapFriend> friends,
-                  boolean sharing, String focus, MapPoint death) {
-      public static final MapView EMPTY = new MapView(null, "", 0, 0, List.of(), false, "", null);
-      public MapView(BufferedImage terrain, String world, int x, int z, List<MapFriend> friends,
-                     boolean sharing, String focus) {
-         this(terrain, world, x, z, friends, sharing, focus, null);
-      }
-      public MapView { friends = friends == null ? List.of() : List.copyOf(friends); }
-   }
 
    public record Call(String state, String id, String name, boolean video, long since, boolean camera, boolean muted, String why) {
    }
@@ -230,14 +268,15 @@ public interface Host {
    public record Recent(String id, String name, boolean online, long time, String text, boolean mine) {
    }
 
+   /** A message. What it answers and the reactions are empty on servers before 2.1. "reacted" is the own reaction. */
    public record Line(long time, String from, boolean mine, String kind, String text,
-                      long replyTo, java.util.Map<String, Integer> reactions, boolean forwarded) {
+                      long replyTo, String replyFrom, String replyText, java.util.Map<String, Integer> reactions, String reacted, boolean forwarded) {
       public Line(long time, String from, boolean mine, String kind, String text) {
-         this(time, from, mine, kind, text, 0L, java.util.Map.of(), false);
+         this(time, from, mine, kind, text, 0L, null, null, null, null, false);
       }
 
       public Line {
-         reactions = reactions == null ? java.util.Map.of() : java.util.Map.copyOf(reactions);
+         reactions = reactions == null ? java.util.Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(reactions));
       }
    }
 

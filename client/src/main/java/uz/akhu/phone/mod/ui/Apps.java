@@ -144,34 +144,7 @@ final class Apps {
    private void note(Graphics2D g) {
       paper(g, Color.WHITE);
       Phone.Field f = this.phone.field();
-      String s = f.s.toString();
-      List<int[]> rows = Ui.wrap(s, 0, 23.5, 484.0);
-      int row = 0;
-      for (int i = 0; i < rows.size(); i++) {
-         if (f.caret >= rows.get(i)[0]) {
-            row = i;
-         }
-      }
-
-      int show = 24;
-      int first = Math.clamp(row - show + 1L, 0, Math.max(0, rows.size() - show));
-      this.phone.hot("field", 0.0, 140.0, 540.0, 780.0, () -> this.phone.caret(f, rows, first, 28.0, 144.0, 31.0));
-
-      for (int i = 0; i < Math.min(show, rows.size() - first); i++) {
-         int[] r = rows.get(first + i);
-         double y = 170.0 + i * 31.0;
-         boolean head = r[0] <= s.length() && s.lastIndexOf('\n', Math.max(0, r[0] - 1)) < 0 && first + i == 0;
-         Ui.text(g, s.substring(r[0], r[1]), 28.0, y, head ? 2 : 0, 23.5, Ui.INK, 0);
-         if (first + i == row && this.phone.blink()) {
-            double x = 28.0 + Ui.width(s.substring(r[0], Math.min(f.caret, r[1])), head ? 2 : 0, 23.5);
-            Ui.fill(g, new java.awt.geom.Rectangle2D.Double(Math.round(x), y - 19.0, 2.0, 24.0), Ui.BLUE);
-         }
-      }
-
-      if (s.isEmpty()) {
-         Ui.text(g, Words.of("Write something"), 34.0, 170.0, 0, 23.5, new Color(8750477), 0);
-      }
-
+      this.phone.editor(g, "Write something", 140.0, 24, 28.0, 484.0, true);
       this.phone.title(g, "Note", Color.WHITE);
       this.phone.button(g, "delnote", "trash", 490.0, 100.0, 27.0, this.phone.sure.equals("note") ? Ui.RED : Ui.SOFT, this.phone.sure.equals("note") ? Color.WHITE : Ui.RED, () -> {
          if (this.phone.sure.equals("note")) {

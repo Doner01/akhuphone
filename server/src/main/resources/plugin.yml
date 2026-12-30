@@ -13,3 +13,6 @@ permissions:
   akhuphone.news:
     description: Post server news to every phone.
     default: op
+  akhuphone.reports:
+    description: Read the problems that players report from their phones.
+    default: op

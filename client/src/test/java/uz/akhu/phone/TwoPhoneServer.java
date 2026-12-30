@@ -42,6 +42,8 @@ public final class TwoPhoneServer implements AutoCloseable {
    private final List<String> errors = new ArrayList<>();
    private final Map<UUID, Integer> hellos = new HashMap<>();
    private final Map<UUID, Integer> tokens = new HashMap<>();
+   private final World world = mock(World.class);
+   private final Set<UUID> operators = new HashSet<>();
    private final HttpServer http;
    private final Store store;
    private final AppChannel channel;
@@ -106,6 +108,8 @@ public final class TwoPhoneServer implements AutoCloseable {
       voice = new VoiceChannel(plugin);
       set("store", store); set("app", channel); set("calls", calls); set("voice", voice);
       set("friends", new Friends(plugin)); set("groups", new Groups(plugin));
+      doReturn(java.time.ZoneId.of("Asia/Tashkent")).when(plugin).zone();
+      set("locations", new MapLocations(plugin, folder)); set("features", new Features(plugin, folder));
       relay = new Relay(plugin);
       set("relay", relay);
       http.start();
@@ -120,7 +124,7 @@ public final class TwoPhoneServer implements AutoCloseable {
 
    public void join(UUID id, String name, BiConsumer<String, byte[]> receiver) {
       Player player = mock(Player.class);
-      World world = mock(World.class);
+      when(player.hasPermission(anyString())).thenAnswer(c -> operators.contains(id));
       when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
       when(player.getUniqueId()).thenReturn(id);
       when(player.getName()).thenReturn(name);
@@ -187,6 +191,11 @@ public final class TwoPhoneServer implements AutoCloseable {
    public void leave(UUID id) {
       calls.end(id, "Call ended");
       channel.quit(id); voice.quit(id); relay.quit(id); players.remove(id);
+   }
+   public void operator(UUID id) { operators.add(id); }
+   /** Writes many messages at once, as a long chat has them. */
+   public void fill(UUID from, UUID to, int count) {
+      for (int i = 0; i < count; i++) store.add(to, from, 't', "line " + i);
    }
    public void legacy(UUID id) {
       send(id, APP, "{\"do\":\"hello\",\"n\":-1,\"v\":1}".getBytes(StandardCharsets.UTF_8));

@@ -137,7 +137,7 @@ final class FriendPages {
       }
 
       boolean asks = !blocked && Host.Friends.has(all.requests(), id);
-      card(g, y, asks ? 204.0 : 136.0);
+      card(g, y, asks ? 272.0 : 204.0);
       if (blocked) {
          this.row(g, "unblock", "check", Ui.BLUE, "Unblock", Ui.BLUE, y, true, () -> this.phone.host.block(id, false));
       } else if (friend) {
@@ -153,12 +153,15 @@ final class FriendPages {
       }
 
       boolean pin = List.of(this.phone.host.get("pinned", "").split(",")).contains(id);
-      this.row(g, "pinchat", "star", new Color(16757504), pin ? "Pinned to the top" : "Pin to the top", Ui.INK, y + 68.0, false, () -> this.phone.pin(id));
+      this.row(g, "pinchat", "star", new Color(16757504), pin ? "Pinned to the top" : "Pin to the top", Ui.INK, y + 68.0, true, () -> this.phone.pin(id));
       if (pin) {
          Icons.draw(g, "check", 484.0, y + 102.0, 25.0, Ui.BLUE);
       }
 
-      y += 156.0;
+      this.row(g, "ringtone", "music", new Color(0xA259D9), "Ringing tone", Ui.INK, y + 136.0, false, () -> this.phone.go("ringtone", id, "push"));
+      double named = Ui.width(Words.of("Ringing tone"), 1, 22.0);
+      Ui.text(g, Ui.fit(Tones.chosen(this.phone.host, id), 0, 19.0, 372.0 - named), 484.0, y + 178.0, 0, 19.0, Ui.GREY, 2);
+      y += 224.0;
       if (!blocked) {
          card(g, y, 68.0);
          this.sure(g, "block", "close", "Block", y, false, () -> this.phone.host.block(id, true));

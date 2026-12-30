@@ -1,78 +1,133 @@
 package uz.akhu.phone.mod;
 
+import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.ClipContext;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.material.MapColor;
 import uz.akhu.phone.mod.ui.Host;
 
-/** Runs on the client tick: only visible, already loaded topmost blocks are recorded. */
+/**
+ * Draws the ground around the player, as a map item of the game does: only the highest blocks, and only of chunks the
+ * server has sent already. It asks the server for nothing and shows no caves and no ores.
+ */
 final class SurfaceSurvey {
+   /** Cells of two by two blocks from the player to the edge. */
+   private static final int REACH = 32;
+   private static final int ACROSS = REACH * 2 + 1;
+   private static final int EACH_TICK = 48;
+   private final ExecutorService disk = Executors.newSingleThreadExecutor(r -> {
+      Thread t = new Thread(r, "AkhuPhone map");
+      t.setDaemon(true);
+      return t;
+   });
    private final SurfaceAtlas atlas;
-   private volatile Host.MapView view = new Host.MapView(null, "", 0, 0, List.of(), false, "");
+   private volatile Host.MapView view = Host.MapView.EMPTY;
    private int tick;
-   private int column;
-   private long nextWarning;
+   private int next;
+   private boolean broken;
 
    SurfaceSurvey(Path folder) {
-      this.atlas = new SurfaceAtlas(folder.resolve("surface"));
+      this.atlas = new SurfaceAtlas(folder.resolve("map"), this.disk);
    }
 
-   Host.MapView view() { return this.view; }
+   Host.MapView view() {
+      return this.view;
+   }
+
+   BufferedImage terrain(int x, int z, int step, int w, int h) {
+      return this.atlas.image(x, z, step, w, h);
+   }
+
+   private static String name(ResourceKey<Level> world) {
+      return world.equals(Level.NETHER) ? "Nether" : (world.equals(Level.END) ? "The End" : "Overworld");
+   }
 
    void tick(Minecraft game) {
       if (game.level == null || game.player == null) {
-         this.view = new Host.MapView(null, "", 0, 0, List.of(), false, "");
+         this.view = Host.MapView.EMPTY;
          return;
       }
+
       try {
-         String server = game.getCurrentServer() == null
-            ? (game.getSingleplayerServer() == null ? "local" : "local:" + game.getSingleplayerServer().getWorldData().getLevelName())
-            : game.getCurrentServer().ip;
-         String dimension = game.level.dimension().identifier().toString();
-         this.atlas.select(server + "|" + dimension);
-         int x = game.player.getBlockX(), z = game.player.getBlockZ();
-         Vec3 eye = game.player.getEyePosition(), look = game.player.getLookAngle();
-         // Sixteen raycasts per tick, never load or request chunks, never inspect below the surface.
-         for (int n = 0; n < 16; n++) {
-            int cell = (int)Math.floorMod((long)this.column++ * 1597, 65L * 65L);
-            int bx = Math.floorDiv(x, 2) * 2 + (cell % 65 - 32) * 2;
-            int bz = Math.floorDiv(z, 2) * 2 + (cell / 65 - 32) * 2;
-            if (!game.level.hasChunk(bx >> 4, bz >> 4)) continue;
-            int y = game.level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 1;
-            BlockPos top = new BlockPos(bx, y, bz);
-            Vec3 aim = new Vec3(bx + 0.5, y + 1.02, bz + 0.5);
-            Vec3 ray = aim.subtract(eye);
-            double distance = ray.length();
-            if (distance > 90 || distance > 3 && look.dot(ray.scale(1.0 / distance)) < 0.5) continue;
-            var hit = game.level.clip(new ClipContext(eye, aim, ClipContext.Block.VISUAL, ClipContext.Fluid.ANY, game.player));
-            if (hit.getType() != HitResult.Type.MISS && !hit.getBlockPos().equals(top)) continue;
-            if (game.level.getBlockState(top).isAir()) continue;
-            int rgb = game.level.getBlockState(top).getMapColor(game.level, top).col;
-            this.atlas.remember(bx, bz, rgb);
+         String server = game.getCurrentServer() != null
+            ? game.getCurrentServer().ip
+            : (game.getSingleplayerServer() == null ? "local" : "local:" + game.getSingleplayerServer().getWorldData().getLevelName());
+         this.atlas.select(server + "|" + game.level.dimension().identifier());
+         BlockPos me = game.player.blockPosition();
+         // Under a roof, as in the Nether, the highest block is only the roof.
+         if (!game.level.dimensionType().hasCeiling()) {
+            for (int i = 0; i < EACH_TICK; i++) {
+               int cell = this.next++ * 1597 % (ACROSS * ACROSS);
+               this.look(game.level, (Math.floorDiv(me.getX(), 2) + cell % ACROSS - REACH) * 2, (Math.floorDiv(me.getZ(), 2) + cell / ACROSS - REACH) * 2);
+            }
+
+            this.next %= ACROSS * ACROSS;
          }
-         if (++this.tick % 20 == 0 || this.view.terrain() == null) {
-            String name = game.level.dimension().equals(Level.NETHER) ? "Nether"
-               : game.level.dimension().equals(Level.END) ? "The End" : "Overworld";
-            this.view = new Host.MapView(this.atlas.image(x, z), name, x, z, List.of(), false, "");
+
+         GlobalPos died = game.player.getLastDeathLocation().orElse(null);
+         this.view = new Host.MapView(
+            name(game.level.dimension()), me.getX(), me.getY(), me.getZ(), List.of(), false,
+            died == null ? null : new Host.MapPoint(name(died.dimension()), died.pos().getX(), died.pos().getY(), died.pos().getZ())
+         );
+         if (++this.tick % 1200 == 0) {
+            this.atlas.flush();
          }
-         if (this.tick % 1200 == 0) this.atlas.flush();
-      } catch (java.io.IOException | RuntimeException e) {
-         // Never include world names or coordinates in diagnostics/logs.
-         if (System.currentTimeMillis() >= this.nextWarning) {
-            AkhuPhoneMod.LOG.warn("Local surface map could not be updated");
-            this.nextWarning = System.currentTimeMillis() + 60_000;
+      } catch (RuntimeException e) {
+         // Once is enough, and without coordinates.
+         if (!this.broken) {
+            this.broken = true;
+            AkhuPhoneMod.LOG.warn("The map cannot be drawn: {}", e.toString());
+         }
+      }
+   }
+
+   private static int height(Level level, int x, int z) {
+      return level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+   }
+
+   private void look(Level level, int x, int z) {
+      if (level.hasChunk(x >> 4, z >> 4)) {
+         int y = height(level, x, z);
+         BlockPos at = new BlockPos(x, y, z);
+         BlockState block = level.getBlockState(at);
+         MapColor colour = block.getMapColor(level, at);
+         for (int i = 0; i < 12 && colour == MapColor.NONE && at.getY() > level.getMinY(); i++) {
+            at = at.below();
+            block = level.getBlockState(at);
+            colour = block.getMapColor(level, at);
+         }
+
+         if (colour != MapColor.NONE) {
+            // Slopes are lighter on one side and darker on the other, so hills can be seen.
+            double light = 0.86;
+            if (block.getFluidState().isEmpty() && level.hasChunk(x >> 4, z - 2 >> 4)) {
+               int north = height(level, x, z - 2);
+               light = y > north ? 1.0 : (y < north ? 0.7 : 0.86);
+            }
+
+            int c = colour.col;
+            this.atlas.remember(x, z, (int)((c >> 16 & 255) * light) << 16 | (int)((c >> 8 & 255) * light) << 8 | (int)((c & 255) * light));
          }
       }
    }
 
    void close() {
-      try { this.atlas.flush(); }
-      catch (java.io.IOException e) { AkhuPhoneMod.LOG.warn("Local surface map could not be saved"); }
+      this.atlas.flush();
+      this.disk.shutdown();
+      try {
+         this.disk.awaitTermination(3L, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+      }
    }
 }

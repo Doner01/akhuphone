@@ -18,14 +18,20 @@ final class MapLocations {
    private final Path file;
    private final Set<UUID> sharing = new HashSet<>();
 
-   MapLocations(PhonePlugin plugin, Path folder) throws IOException {
+   MapLocations(PhonePlugin plugin, Path folder) {
       this.plugin = plugin;
       this.file = folder.resolve("location-sharing.txt");
-      if (Files.exists(this.file) && Files.size(this.file) <= 1_000_000) {
-         for (String line : Files.readAllLines(this.file).stream().limit(20000).toList()) {
-            try { this.sharing.add(UUID.fromString(line)); }
-            catch (IllegalArgumentException ignored) { }
+      try {
+         if (Files.exists(this.file) && Files.size(this.file) <= 1_000_000) {
+            for (String line : Files.readAllLines(this.file).stream().limit(20000).toList()) {
+               try { this.sharing.add(UUID.fromString(line)); }
+               catch (IllegalArgumentException ignored) { }
+            }
          }
+      } catch (IOException e) {
+         // Nobody is shown then. That must not stop the chats.
+         this.sharing.clear();
+         plugin.getLogger().warning("Nobody shares a location, because location-sharing.txt cannot be read: " + e);
       }
    }
 
@@ -57,6 +63,7 @@ final class MapLocations {
          if (player == null || !this.plugin.ready(player) || !this.plugin.visible(friend)
             || !reader.getWorld().equals(player.getWorld())) continue;
          JsonObject point = new JsonObject();
+         point.addProperty("id", friend.toString());
          point.addProperty("name", store.name(friend));
          point.addProperty("x", player.getLocation().getBlockX());
          point.addProperty("z", player.getLocation().getBlockZ());

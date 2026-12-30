@@ -325,16 +325,23 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       return this.game.getUser().getName();
    }
 
-   /** A snapshot is published by the game thread; the phone thread never reads world chunks. */
-   public Host.MapView mapView() {
-      return this.surface == null ? new Host.MapView(null, "", 0, 0, List.of(), false, "") : this.surface.view();
+   @Override
+   public Host.MapView map() {
+      return this.surface.view();
    }
 
+   @Override
+   public BufferedImage terrain(int x, int z, int step, int w, int h) {
+      return this.surface.terrain(x, z, step, w, h);
+   }
+
+   @Override
    public void copy(String text) {
       this.game.execute(() -> this.game.keyboardHandler.setClipboard(text));
    }
 
    /** Allowlisted technical metadata only: no settings, relay addresses, logs, chats or world data. */
+   @Override
    public String diagnostics() {
       com.google.gson.JsonObject result = new com.google.gson.JsonObject();
       result.addProperty("mod", this.version());
@@ -346,7 +353,6 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
             Math.min(48, m.getMetadata().getVersion().getFriendlyString().replaceAll("[^a-zA-Z0-9.+_-]", "").length())))
          .sorted().limit(128).forEach(mods::add);
       result.add("mods", mods);
-      result.add("errors", new com.google.gson.JsonArray());
       return result.toString();
    }
 
@@ -554,10 +560,6 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          SoundManager var10000 = this.game.getSoundManager();
 
          var10000.play(switch (name) {
-            case "ring:bell" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.1F, 0.8F);
-            case "ring:chime" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.1F, 0.8F);
-            case "ring:pling" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.1F, 0.8F);
-            case "ring:classic" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT.value(), 1.1F, 0.8F);
             case "send" -> SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT, 1.8F);
             case "shutter" -> SimpleSoundInstance.forUI(SoundEvents.SPYGLASS_USE, 1.4F);
             case "lock" -> SimpleSoundInstance.forUI(SoundEvents.COMPARATOR_CLICK, 1.6F);
@@ -572,9 +574,24 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
             case "break" -> SimpleSoundInstance.forUI(SoundEvents.STONE_BREAK, 1.5F, 0.4F);
             case "land" -> SimpleSoundInstance.forUI(SoundEvents.STONE_PLACE, 1.4F, 0.35F);
             case "flap" -> SimpleSoundInstance.forUI(SoundEvents.PHANTOM_FLAP, 1.9F, 0.3F);
-            default -> SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.4F);
+            default -> name.startsWith("ring:") ? ring(name.split(":")) : SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.4F);
          });
       });
+   }
+
+   /** A note of a ringing tone: "ring", the note block instrument, and how high it is, from 0 to 24 as in the game. */
+   private static SimpleSoundInstance ring(String[] note) {
+      net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> block = switch (note[1]) {
+         case "chime" -> SoundEvents.NOTE_BLOCK_CHIME;
+         case "harp" -> SoundEvents.NOTE_BLOCK_HARP;
+         case "pling" -> SoundEvents.NOTE_BLOCK_PLING;
+         case "bit" -> SoundEvents.NOTE_BLOCK_BIT;
+         case "xylophone" -> SoundEvents.NOTE_BLOCK_XYLOPHONE;
+         case "flute" -> SoundEvents.NOTE_BLOCK_FLUTE;
+         case "banjo" -> SoundEvents.NOTE_BLOCK_BANJO;
+         default -> SoundEvents.NOTE_BLOCK_BELL;
+      };
+      return SimpleSoundInstance.forUI(block.value(), (float)Math.pow(2.0, (Integer.parseInt(note[2]) - 12) / 12.0), 0.9F);
    }
 
    @Override
