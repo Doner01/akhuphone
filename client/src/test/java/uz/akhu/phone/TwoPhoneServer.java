@@ -43,6 +43,7 @@ public final class TwoPhoneServer implements AutoCloseable {
    private final Map<UUID, Integer> hellos = new HashMap<>();
    private final Map<UUID, Integer> tokens = new HashMap<>();
    private final World world = mock(World.class);
+   private volatile boolean together;
    private final Set<UUID> operators = new HashSet<>();
    private final HttpServer http;
    private final Store store;
@@ -125,10 +126,12 @@ public final class TwoPhoneServer implements AutoCloseable {
    public void join(UUID id, String name, BiConsumer<String, byte[]> receiver) {
       Player player = mock(Player.class);
       when(player.hasPermission(anyString())).thenAnswer(c -> operators.contains(id));
+      World own = mock(World.class);
+      when(own.getEnvironment()).thenReturn(World.Environment.NORMAL);
       when(world.getEnvironment()).thenReturn(World.Environment.NORMAL);
       when(player.getUniqueId()).thenReturn(id);
       when(player.getName()).thenReturn(name);
-      when(player.getWorld()).thenReturn(world);
+      when(player.getWorld()).thenAnswer(c -> together ? world : own);
       when(player.getLocation()).thenAnswer(c -> new Location(world, 12.5, 64, -3));
       when(player.isOnline()).thenAnswer(c -> players.containsKey(id));
       when(player.canSee(any(Player.class))).thenReturn(true);
@@ -192,6 +195,8 @@ public final class TwoPhoneServer implements AutoCloseable {
       calls.end(id, "Call ended");
       channel.quit(id); voice.quit(id); relay.quit(id); players.remove(id);
    }
+   /** Players stand far from each other until they are put into one world. */
+   public void together() { together = true; }
    public void operator(UUID id) { operators.add(id); }
    /** Writes many messages at once, as a long chat has them. */
    public void fill(UUID from, UUID to, int count) {

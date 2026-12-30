@@ -366,6 +366,9 @@ final class Ui {
       if (!s.isEmpty()) {
          double total = width(s, weight, size);
          double at = align == 1 ? x - total / 2.0 : (align == 2 ? x - total : x);
+         if (spans != null) {
+            spans.add(new Ui.Span(s, at, at + total));
+         }
 
          for (int[] seg : cached(s)) {
             String part = s.substring(seg[1], seg[2]);
@@ -483,6 +486,11 @@ final class Ui {
    static boolean night;
    /** Tests can put a set here to see every text that is drawn. */
    static Set<String> drawn;
+   /** And here where every text begins and ends, from left to right. */
+   static List<Ui.Span> spans;
+
+   record Span(String text, double from, double to) {
+   }
 
    private static boolean neutral(Color c) {
       int most = Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue()));
