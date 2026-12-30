@@ -333,6 +333,11 @@ final class PhoneScreen extends Screen {
    }
 
    public boolean keyPressed(KeyEvent var1) {
+      if (!this.key.matches(var1) && System.currentTimeMillis() - this.typedAt <= 1000L) {
+         // The page of the call covers the text, but the player is still writing.
+         this.typedAt = System.currentTimeMillis();
+      }
+
       if (var1.key() == 43) {
          if (!this.tabDown) {
             this.tabDown = true;
@@ -343,10 +348,13 @@ final class PhoneScreen extends Screen {
          return true;
       } else if (this.key.matches(var1) && this.held()) {
          return true;
-      } else if (this.key.matches(var1) && this.app.ringing() && System.currentTimeMillis() - this.typedAt > 1000L) {
-         // Who was writing when the call came did not mean to answer with a letter of the message.
-         this.held = var1.key();
-         this.app.run(this.app::answer);
+      } else if (this.key.matches(var1) && this.app.ringing()) {
+         // Who was writing when the call came did not mean to answer, or to close the phone, with a letter of the message.
+         if (System.currentTimeMillis() - this.typedAt > 1000L) {
+            this.held = var1.key();
+            this.app.run(this.app::answer);
+         }
+
          return true;
       } else if (!this.walking() && this.app.plays() && play(var1) != null) {
          Phone.Key steer = play(var1);
