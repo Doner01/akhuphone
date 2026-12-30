@@ -58,6 +58,7 @@ class NewThingsTwoPhonesTest extends TwoPhones {
       drain();
       ann.act(a -> a.deleteLine(bob.who(), time));
       until("deleted", () -> lines(bob, ann.who()).size() == 1);
+      assertNull(last(bob, ann.who()).replyText(), "gone from the answer at once");
       bob.act(a -> a.open(ann.who())); drain();
       assertNull(last(bob, ann.who()).replyText(), "what was deleted is not shown in an answer");
       bob.act(a -> a.reply(ann.who(), time, "Still here?"));
@@ -311,5 +312,36 @@ class NewThingsTwoPhonesTest extends TwoPhones {
       until("rings again", () -> bob.get(() -> bob.app.call() != null && bob.app.call().state().equals("ringing")));
       Thread.sleep(300);
       assertEquals(rang, bob.sounds.size(), "quiet stays quiet");
+   }
+
+   private void allOf(Phone phone, Phone friend, int count) throws Exception {
+      until("every page", () -> {
+         phone.act(a -> a.older(friend.who()));
+         return lines(phone, friend.who()).size() == count;
+      });
+   }
+
+   @Test void whatChangesInOldPagesReachesAPhoneElsewhere() throws Exception {
+      server.fill(ann.id, bob.id, 520);
+      openBoth(); goAway(bob, ann); allOf(bob, ann, 520);
+      List<Host.Line> all = lines(bob, ann.who());
+      long first = all.get(0).time(), second = all.get(1).time(), middle = all.get(250).time();
+      ann.act(a -> { a.deleteLine(bob.who(), first); a.deleteLine(bob.who(), middle); a.react(bob.who(), second, HEART); });
+      until("both are gone and the heart is there", () -> {
+         List<Host.Line> now = lines(bob, ann.who());
+         return now.size() == 518 && now.getFirst().time() == second && now.getFirst().reactions().equals(Map.of(HEART, 1)) && now.stream().noneMatch(l -> l.time() == middle);
+      });
+      List<Long> times = lines(bob, ann.who()).stream().map(Host.Line::time).toList();
+      assertEquals(times.stream().distinct().sorted().toList(), times, "in order and nothing twice");
+   }
+
+   @Test void manyMessagesAtOnceLeaveNoHoleElsewhere() throws Exception {
+      server.fill(ann.id, bob.id, 50);
+      openBoth(); goAway(bob, ann);
+      until("the first fifty", () -> lines(bob, ann.who()).size() == 50);
+      server.fill(ann.id, bob.id, 330);
+      until("all of them", () -> lines(bob, ann.who()).size() == 380);
+      List<Long> times = lines(bob, ann.who()).stream().map(Host.Line::time).toList();
+      assertEquals(times.stream().distinct().sorted().toList(), times);
    }
 }

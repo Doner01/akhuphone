@@ -66,6 +66,9 @@ final class Link {
    private int server;
    private boolean paging;
    private boolean complete;
+   /** The number of the last change to the open chat, and before which message everything has to be read again, or 0. */
+   private long edits;
+   private long check;
    private List<Host.Chat> chats = List.of();
    private List<Host.Person> people = List.of();
    private final List<Host.Line> lines = new ArrayList<>();
@@ -203,13 +206,22 @@ final class Link {
          }
 
          if (this.open != null && this.open.equals(answer.open)) {
+            boolean before = this.loaded;
             this.loaded = true;
             // A missing snapshot means this chat is no longer accessible (e.g. removed from a group).
             List<Host.Line> newest = answer.lines == null ? List.of() : answer.lines;
             // Older pages stay in front of the snapshot. Within it, what is missing was deleted.
             long from = newest.isEmpty() ? Long.MIN_VALUE : newest.getFirst().time();
+            boolean hole = before && !this.lines.isEmpty() && this.lines.getLast().time() < from;
             this.lines.removeIf(line -> line.time() >= from);
+            boolean older = !this.lines.isEmpty();
             this.lines.addAll(newest);
+            if (this.modern() && older && (hole || before && answer.edits != this.edits)) {
+               this.check = from;
+            }
+
+            this.edits = answer.edits;
+            this.check();
          }
 
          this.tell(answer, away, now);
@@ -250,6 +262,7 @@ final class Link {
       this.open = chat;
       if (!chat.equals(before)) {
          this.loaded = this.complete = false;
+         this.edits = this.check = 0L;
          this.lines.clear();
       }
 
@@ -284,33 +297,59 @@ final class Link {
    /** Gets a page of older messages for the open chat. */
    void older(String chat) {
       if (this.modern() && this.loaded && !this.paging && !this.complete && chat.equals(this.open) && !this.lines.isEmpty()) {
-         this.paging = true;
-         Link.Ask ask = new Link.Ask(chat, 0L, false, null, null, VERSION, this.lines.getFirst().time(), null, null, 0L);
-         this.thread.execute(() -> {
-            List<Host.Line> page = null;
-            try {
-               Link.Answer answer = this.talk(ask);
-               page = answer.lines == null ? List.of() : answer.lines;
-            } catch (GeneralSecurityException | JsonParseException | IOException e) {
-               AkhuPhoneMod.LOG.debug("Older messages", e);
-            } catch (InterruptedException e) {
-               Thread.currentThread().interrupt();
-            }
+         this.page(chat, this.lines.getFirst().time(), found -> {
+            long first = this.lines.getFirst().time();
+            this.lines.addAll(0, found.stream().filter(line -> line.time() < first).toList());
+            this.complete = found.isEmpty();
+         });
+      }
+   }
 
-            List<Host.Line> found = page;
-            this.game.execute(() -> {
-               if (found == null) {
-                  // Later again, not at once.
-                  CompletableFuture.delayedExecutor(2L, TimeUnit.SECONDS, this.game).execute(() -> this.paging = false);
-               } else {
-                  this.paging = false;
-                  if (chat.equals(this.open) && !this.lines.isEmpty()) {
-                     long first = this.lines.getFirst().time();
-                     this.lines.addAll(0, found.stream().filter(line -> line.time() < first).toList());
-                     this.complete = found.isEmpty();
-                  }
+   /** The messages of the open chat before this time, unless another chat is open by then. */
+   private void page(String chat, long before, Consumer<List<Host.Line>> to) {
+      this.paging = true;
+      Link.Ask ask = new Link.Ask(chat, 0L, false, null, null, VERSION, before, null, null, 0L);
+      this.thread.execute(() -> {
+         List<Host.Line> page = null;
+         try {
+            Link.Answer answer = this.talk(ask);
+            page = answer.lines == null ? List.of() : answer.lines;
+         } catch (GeneralSecurityException | JsonParseException | IOException e) {
+            AkhuPhoneMod.LOG.debug("Older messages", e);
+         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+
+         List<Host.Line> found = page;
+         this.game.execute(() -> {
+            if (found == null) {
+               // Later again, not at once.
+               CompletableFuture.delayedExecutor(2L, TimeUnit.SECONDS, this.game).execute(() -> this.paging = false);
+            } else {
+               this.paging = false;
+               if (chat.equals(this.open) && !this.lines.isEmpty()) {
+                  to.accept(found);
                }
-            });
+            }
+         });
+      });
+   }
+
+   /** Reads the older pages again after something in them changed, one at a time and not too fast for the server. */
+   private void check() {
+      if (this.check > 0L && !this.paging && this.open != null) {
+         String chat = this.open;
+         long before = this.check;
+         this.page(chat, before, found -> {
+            if (this.check == before) {
+               long from = found.isEmpty() ? Long.MIN_VALUE : found.getFirst().time();
+               this.lines.removeIf(line -> line.time() >= from && line.time() < before);
+               int at = (int)this.lines.stream().filter(line -> line.time() < before).count();
+               this.lines.addAll(at, found);
+               this.check = at == 0 ? 0L : from;
+               this.complete |= found.isEmpty();
+               CompletableFuture.delayedExecutor(600L, TimeUnit.MILLISECONDS, this.game).execute(this::check);
+            }
          });
       }
    }
@@ -377,7 +416,7 @@ final class Link {
    /** The fields from "version" on come from servers since 2.1. */
    record Answer(
       long last, String error, boolean quiet, List<Host.Chat> chats, List<Host.Person> people, String open, List<Host.Line> lines,
-      int version, String file, long size, long from, String part
+      int version, String file, long size, long from, String part, long edits
    ) {
    }
 

@@ -147,7 +147,9 @@ final class Server21 {
 
    private JsonObject report(String description) {
       JsonObject out = JsonParser.parseString(this.app.diagnostics()).getAsJsonObject();
-      out.addProperty("text", redact(description.strip()));
+      // A hidden word can be shorter than what stands there now, and the server takes 500 letters.
+      String text = redact(description.strip());
+      out.addProperty("text", text.codePointCount(0, text.length()) > 500 ? text.substring(0, text.offsetByCodePoints(0, 500)) : text);
       JsonArray wrong = new JsonArray();
       this.errors.forEach(wrong::add);
       out.add("errors", wrong);

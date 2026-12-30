@@ -9,7 +9,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -267,14 +266,25 @@ final class Talk {
 
    // ---- pages
 
-   private static boolean has(String text, String find) {
-      return text.toLowerCase(Locale.ROOT).contains(find);
+   /** Where it stands, no matter if the letters are big or small, or -1. A small copy of the text can have another length. */
+   static int at(String text, String find) {
+      for (int i = 0; i + find.length() <= text.length(); i++) {
+         if (text.regionMatches(true, i, find, 0, find.length())) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   static boolean has(String text, String find) {
+      return at(text, find) >= 0;
    }
 
    void search(Graphics2D g) {
       String chat = this.phone.page.arg();
       Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
-      String find = this.phone.field().s.toString().strip().toLowerCase(Locale.ROOT);
+      String find = this.phone.field().s.toString().strip();
       List<Host.Line> lines = this.phone.host.lines(chat);
       List<Host.Line> found = find.isEmpty() || lines == null ? List.of() : lines.reversed().stream()
          .filter(l -> (l.kind().equals("t") || l.kind().equals("l")) && has(l.text(), find)).toList();
@@ -324,7 +334,7 @@ final class Talk {
 
    /** One line of a message around what was looked for. */
    private void snippet(Graphics2D g, String text, String find, double x, double y, double room) {
-      int at = Math.max(0, text.toLowerCase(Locale.ROOT).indexOf(find));
+      int at = Math.max(0, at(text, find));
       int end = Math.min(text.length(), at + find.length());
       int from = 0;
       String before = text.substring(0, at);
@@ -350,7 +360,7 @@ final class Talk {
       Host.MapPoint spot = what[0].equals("spot") ? MapPage.read(what[1]) : null;
       boolean death = what[0].equals("death");
       Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
-      String find = this.phone.field().s.toString().strip().toLowerCase(Locale.ROOT);
+      String find = this.phone.field().s.toString().strip();
       record To(String id, String name, String under, boolean online) {
       }
 

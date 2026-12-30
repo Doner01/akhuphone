@@ -1,6 +1,7 @@
 package uz.akhu.phone;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -39,7 +40,7 @@ final class AppChannel implements PluginMessageListener {
    private static final byte[] CLIP_START = "AKC1".getBytes(StandardCharsets.US_ASCII);
    private static final int HEAD = 18;
    private static final int LINES = 60;
-   private static final Gson GSON = new Gson();
+   private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
    private final PhonePlugin plugin;
    private final Map<UUID, AppChannel.User> users = new HashMap<>();
    private Set<UUID> online = Set.of();
@@ -126,9 +127,13 @@ final class AppChannel implements PluginMessageListener {
       }
    }
 
+   static byte[] bytes(JsonObject answer) {
+      return GSON.toJson(answer).getBytes(StandardCharsets.UTF_8);
+   }
+
    private void send(Player var1, JsonObject var2) {
       if (var1 != null) {
-         var1.sendPluginMessage(this.plugin, "akhuphone:app", GSON.toJson(var2).getBytes(StandardCharsets.UTF_8));
+         var1.sendPluginMessage(this.plugin, "akhuphone:app", bytes(var2));
       }
    }
 

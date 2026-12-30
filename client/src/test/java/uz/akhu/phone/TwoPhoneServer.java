@@ -215,5 +215,7 @@ public final class TwoPhoneServer implements AutoCloseable {
          Field f = Bukkit.class.getDeclaredField("server");
          f.setAccessible(true); f.set(null, null);
       } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+      // The mocks keep each other, both phones and all their pictures in memory for ever otherwise.
+      framework().clearInlineMocks();
    }
 }

@@ -357,7 +357,7 @@ final class Relay implements PluginMessageListener {
       Store.Part part = sees ? this.plugin.store().part(ask.file, ask.from, PART) : null;
       return part == null
          ? Relay.Answer.only(0L, "This photo is gone.")
-         : new Relay.Answer(0L, null, false, null, null, null, null, Features.VERSION, null, ask.file, part.size(), ask.from, java.util.Base64.getEncoder().encodeToString(part.data()));
+         : new Relay.Answer(0L, null, false, null, null, null, null, Features.VERSION, null, ask.file, part.size(), ask.from, java.util.Base64.getEncoder().encodeToString(part.data()), null);
    }
 
    private <T> T onMain(java.util.concurrent.Callable<T> what) throws IOException {
@@ -426,7 +426,7 @@ final class Relay implements PluginMessageListener {
 
          return new Relay.Answer(
             0L, var6, var3.person(var1).quiet, this.chats(var1), var2.people ? this.people(var1) : null, var2.open, var9,
-            Features.VERSION, var2.before > 0L ? var2.before : null, null, null, null, null
+            Features.VERSION, var2.before > 0L ? var2.before : null, null, null, null, null, var9 == null ? null : var3.edits(var1, var8)
          );
       }
    }
@@ -483,10 +483,10 @@ final class Relay implements PluginMessageListener {
    /** The fields from "version" on are new in 2.1. Older phones do not look at them. */
    record Answer(
       long last, String error, boolean quiet, List<Relay.Chat> chats, List<Relay.Someone> people, String open, com.google.gson.JsonArray lines,
-      Integer version, Long before, String file, Long size, Long from, String part
+      Integer version, Long before, String file, Long size, Long from, String part, Long edits
    ) {
       static Relay.Answer only(long last, String error) {
-         return new Relay.Answer(last, error, false, null, null, null, null, Features.VERSION, null, null, null, null, null);
+         return new Relay.Answer(last, error, false, null, null, null, null, Features.VERSION, null, null, null, null, null, null);
       }
    }
 

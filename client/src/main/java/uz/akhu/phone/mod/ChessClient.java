@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /** Thin, revision-aware chess transport. Never predicts or decides a move on the client. */
 final class ChessClient {
@@ -14,17 +15,22 @@ final class ChessClient {
    private final Map<String, Long> pending = new HashMap<>();
    private final Map<String, Long> tokens = new HashMap<>();
    private final Map<String, String> operations = new HashMap<>();
+   /** How long to wait after a look at the board that did not work: a broken game must not ask all the time. */
+   private final Map<String, Long> waits = new HashMap<>();
+   private final LongSupplier clock;
    private long generation, serial;
 
-   ChessClient(BiConsumer<JsonObject, Consumer<JsonObject>> request) { this.request = request; }
+   ChessClient(BiConsumer<JsonObject, Consumer<JsonObject>> request) { this(request, System::currentTimeMillis); }
 
-   void reset() { generation++; boards.clear(); asked.clear(); pending.clear(); tokens.clear(); operations.clear(); }
+   ChessClient(BiConsumer<JsonObject, Consumer<JsonObject>> request, LongSupplier clock) { this.request = request; this.clock = clock; }
+
+   void reset() { generation++; boards.clear(); asked.clear(); pending.clear(); tokens.clear(); operations.clear(); waits.clear(); }
 
    void invalidate(String chat) { asked.remove(chat); }
 
    String view(String chat) {
-      long now = System.currentTimeMillis();
-      if (now - asked.getOrDefault(chat, 0L) >= 1500 && now - pending.getOrDefault(chat, 0L) >= 5000) {
+      long now = clock.getAsLong();
+      if (now - asked.getOrDefault(chat, 0L) >= waits.getOrDefault(chat, 1500L) && now - pending.getOrDefault(chat, 0L) >= 5000) {
          send(chat, "view", "", "", "");
       }
       JsonObject board = boards.get(chat);
@@ -32,7 +38,7 @@ final class ChessClient {
    }
 
    void send(String chat, String action, String from, String to, String promotion) {
-      long now = System.currentTimeMillis(), epoch = generation;
+      long now = clock.getAsLong(), epoch = generation;
       if (!action.equals("view") && pending.containsKey(chat) && !operations.getOrDefault(chat, "").equals("view")
          && now - pending.get(chat) < 5000) return;
       long token = ++serial;
@@ -51,7 +57,10 @@ final class ChessClient {
             if (next.has("revision") && (previous == null || !previous.has("revision")
                || next.get("revision").getAsLong() >= previous.get("revision").getAsLong())) boards.put(chat, next.deepCopy());
          }
-         if (answer.has("error")) asked.put(chat, 0L);
+         if (!answer.has("error")) waits.remove(chat);
+         else if (action.equals("view")) waits.merge(chat, 3000L, (old, first) -> Math.min(30000L, old * 2));
+         // The board may have changed: look once at what the server has now.
+         else asked.put(chat, 0L);
       });
    }
 }

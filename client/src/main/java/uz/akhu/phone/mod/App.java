@@ -565,7 +565,7 @@ final class App implements Host {
             break;
          case "deleted":
             long time = o.get("time").getAsLong();
-            this.lines.computeIfPresent(o.get("chat").getAsString(), (id, all) -> all.stream().filter(l -> l.time() != time).toList());
+            this.lines.computeIfPresent(o.get("chat").getAsString(), (id, all) -> all.stream().filter(l -> l.time() != time).map(l -> l.replyTo() == time ? l.unquoted() : l).toList());
             this.refresh();
             break;
          case "changed":
@@ -872,7 +872,7 @@ final class App implements Host {
                }
 
                List<Host.Line> known = this.lines.getOrDefault(chat, List.of());
-               long from = fresh.isEmpty() ? Long.MAX_VALUE : fresh.getFirst().time();
+               long from = fresh.isEmpty() ? Long.MIN_VALUE : fresh.getFirst().time();
                this.lines.put(chat, Stream.concat(known.stream().filter(l -> l.time() < from), fresh.stream()).toList());
                this.refresh();
             }

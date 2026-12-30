@@ -307,6 +307,11 @@ public final class Phone {
       f.caret += back.length();
    }
 
+   /** Whether the text on this page can have more than one row. */
+   private boolean rows() {
+      return List.of("note", "newspost", "report").contains(this.page.name);
+   }
+
    private int room() {
       return switch (this.page.name) {
          case "thread" -> LONGEST;
@@ -467,13 +472,15 @@ public final class Phone {
          this.apps.type(text);
       } else if (this.typing()) {
          Phone.Field f = this.field();
+         // Text from the clipboard keeps its rows where Enter makes one too.
+         boolean rows = this.rows();
 
-         for (int c : text.codePoints().toArray()) {
-            if (c == 13 || c == 10 || c == 9) {
+         for (int c : text.replace("\r\n", "\n").replace('\r', '\n').codePoints().toArray()) {
+            if (c == 9 || c == 10 && !rows) {
                c = 32;
             }
 
-            if (!Character.isISOControl(c) && letters(f.s) < this.room()) {
+            if ((c == 10 || !Character.isISOControl(c)) && letters(f.s) < this.room()) {
                f.s.insert(f.caret, Character.toString(c));
                f.caret = f.caret + Character.charCount(c);
             }
@@ -501,7 +508,7 @@ public final class Phone {
             case ENTER:
                if (this.page.name.equals("thread")) {
                   this.send();
-               } else if (List.of("note", "newspost", "report").contains(this.page.name) && letters(f.s) < this.room()) {
+               } else if (this.rows() && letters(f.s) < this.room()) {
                   f.s.insert(f.caret, '\n');
                   f.caret++;
                }
@@ -2270,12 +2277,12 @@ public final class Phone {
    private void people(Graphics2D g) {
       boolean pick = !this.page.arg.isEmpty();
       Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
-      String find = this.field().s.toString().strip().toLowerCase();
+      String find = this.field().s.toString().strip();
       Host.Friends friends = this.host.friends();
       List<Host.Person> all = this.host
          .people()
          .stream()
-         .filter(p -> p.name().toLowerCase().contains(find))
+         .filter(p -> Talk.has(p.name(), find))
          .sorted(
             Comparator.<Host.Person, Boolean>comparing(p -> !Host.Friends.has(friends.friends(), p.id()))
                .thenComparing(p -> !p.online())

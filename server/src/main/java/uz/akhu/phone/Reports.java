@@ -27,6 +27,8 @@ final class Reports {
    static final int TEXT = 500;
    private static final int KEEP = 300;
    private static final int LISTED = 40;
+   /** More than the longest report that can be written, with a full list of mods. */
+   private static final long BIGGEST = 200000L;
    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
    private final PhonePlugin plugin;
    private final Path folder;
@@ -43,7 +45,7 @@ final class Reports {
          try (Stream<Path> files = Files.list(this.folder)) {
             for (Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
                try {
-                  Reports.Item item = Files.size(file) > 60000L ? null : GSON.fromJson(Files.readString(file), Reports.Item.class);
+                  Reports.Item item = Files.size(file) > BIGGEST ? null : GSON.fromJson(Files.readString(file), Reports.Item.class);
                   if (item != null && item.from != null && item.text != null) {
                      this.all.add(item);
                   }

@@ -1,7 +1,9 @@
 package uz.akhu.phone.mod;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.lang.reflect.Method;
 import java.nio.FloatBuffer;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -60,6 +62,10 @@ final class PhoneScreen extends Screen {
       return (this.walkLocked || this.rightHeld) && this.game.player != null;
    }
 
+   private long typedAt;
+   /** The key of the phone, as long as the press that opened the phone or took a call goes on. */
+   private int held = -1;
+
    private boolean typing() {
       return !this.walking() && this.app.typing();
    }
@@ -67,6 +73,18 @@ final class PhoneScreen extends Screen {
    public void added() {
       super.added();
       this.app.show(true);
+      InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(this.key);
+      if (bound.getType() == InputConstants.Type.KEYBOARD && bound.getValue() > 0 && InputConstants.isKeyDown(bound.getValue())) {
+         this.held = bound.getValue();
+      }
+   }
+
+   private boolean held() {
+      if (this.held != -1 && !InputConstants.isKeyDown(this.held)) {
+         this.held = -1;
+      }
+
+      return this.held != -1;
    }
 
    public boolean isPauseScreen() {
@@ -323,6 +341,13 @@ final class PhoneScreen extends Screen {
          }
 
          return true;
+      } else if (this.key.matches(var1) && this.held()) {
+         return true;
+      } else if (this.key.matches(var1) && this.app.ringing() && System.currentTimeMillis() - this.typedAt > 1000L) {
+         // Who was writing when the call came did not mean to answer with a letter of the message.
+         this.held = var1.key();
+         this.app.run(this.app::answer);
+         return true;
       } else if (!this.walking() && this.app.plays() && play(var1) != null) {
          Phone.Key steer = play(var1);
          this.app.input(phone -> phone.key(steer));
@@ -380,9 +405,13 @@ final class PhoneScreen extends Screen {
    }
 
    public boolean charTyped(CharacterEvent var1) {
-      if (this.walking()) {
+      if (this.walking() || this.held()) {
          return true;
       } else {
+         if (this.typing()) {
+            this.typedAt = System.currentTimeMillis();
+         }
+
          String var2 = var1.codepointAsString();
          this.app.input(var1x -> var1x.type(var2));
          return true;

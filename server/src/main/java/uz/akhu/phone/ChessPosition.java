@@ -165,6 +165,27 @@ final class ChessPosition {
       return new String(board) + (white ? "w" : "b") + rights + ":" + effectiveEp;
    }
 
+   /** Whether this side could ever mate with any help of the other one. */
+   boolean canMate(boolean side) {
+      int mine = 0, knights = 0, bishops = 0, others = 0, blockers = 0, colours = 0;
+      for (int i = 0; i < 64; i++) {
+         char c = board[i], type = Character.toUpperCase(c);
+         if (c == '.' || type == 'K') continue;
+         boolean own = Character.isUpperCase(c) == side;
+         if (own) mine++;
+         if (own && (type == 'P' || type == 'R' || type == 'Q')) return true;
+         if (type == 'N') { others++; if (own) knights++; else blockers++; }
+         else if (type == 'B') { colours |= 1 << (i % 8 + i / 8) % 2; if (own) bishops++; else blockers++; }
+         else if (type == 'P') { others++; blockers++; }
+         else if (type == 'R') blockers++;
+      }
+
+      if (mine == 0) return false;
+      // One knight needs a piece of the other king in the way, and a queen always takes the check away.
+      if (knights > 0) return mine > 1 || blockers > 0;
+      return bishops > 0 && (colours == 3 || others > 0);
+   }
+
    boolean insufficient() {
       int minors = 0, bishops = 0, colour = -1;
       for (int i = 0; i < 64; i++) {

@@ -1,6 +1,7 @@
 package uz.akhu.phone;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -34,7 +35,7 @@ final class Features {
    private static final Set<String> WRITING = Set.of("reply", "react", "forward", "spot", "news-post", "news-delete", "report", "report-delete");
    /** The game has nothing behind this. */
    private static final int FAR = 30000000;
-   private static final Gson GSON = new Gson();
+   private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
    private final PhonePlugin plugin;
    private final News news;
    private final Reports reports;

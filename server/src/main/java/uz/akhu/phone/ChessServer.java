@@ -89,12 +89,16 @@ final class ChessServer {
                         if (!game.offer.equals(me.toString())) game.offer = "";
                         finish(game);
                         break;
-                     case "resign": game.state = white ? "black-wins-resign" : "white-wins-resign"; break;
+                     case "resign":
+                        // Nobody wins with pieces that can never mate.
+                        game.state = !game.position.canMate(!white) ? "draw-material" : white ? "black-wins-resign" : "white-wins-resign"; break;
                      case "offer": game.offer = me.toString(); break;
                      case "draw":
                         if (game.offer.isEmpty() || game.offer.equals(me.toString())) return error("No draw offer to accept.");
                         game.state = "draw-agreed"; break;
-                     case "reject": game.offer = ""; break;
+                     case "reject":
+                        if (game.offer.isEmpty() || game.offer.equals(me.toString())) return error("No draw offer to accept.");
+                        game.offer = ""; break;
                      case "claim":
                         if (game.position.white != white) return error("Wait for your turn.");
                         boolean claim = game.position.half >= 100 || repetitions(game) >= 3;

@@ -300,4 +300,35 @@ class NewThingsTest {
       }
       for (String page : List.of("sendreport", "delreport", "donews", "mapdeath", "mapfriend", "toneharp", "noreply", "addreact2", "menuclose")) assertTrue(seen.contains(page), "never seen: " + page);
    }
+
+   @Test void searchTakesLettersThatGetLongerWhenSmall() {
+      this.host.bob.clear();
+      long time = this.now - 1000L;
+      this.host.bob.add(new Host.Line(time, "Bob", false, "t", "\u0130\u015E\u0130M \u0130\u0130\u0130\u0130 m"));
+      this.click("appdots"); this.click("chatp1"); this.click("search");
+      this.phone.type("m"); this.look();
+      assertNotNull(this.phone.where("found" + time), this.phone.ids().toString());
+      assertEquals(3, Talk.at("\u0130\u015E\u0130M", "m"));
+      assertEquals(4, Talk.at("abc \u041F\u0420\u0418\u0412\u0415\u0422", "\u043F\u0440\u0438"));
+      assertEquals(-1, Talk.at("ab", "abc"));
+   }
+
+   @Test void newsThatAreTooLongStayOnTheScreen() {
+      this.click("appnews"); this.click("newspost");
+      this.phone.type("A"); this.phone.key(Phone.Key.ENTER); this.phone.type("x".repeat(501)); this.look();
+      this.click("donews");
+      assertTrue(this.host.did.stream().noneMatch(d -> d.startsWith("news ")), this.host.did.toString());
+      this.phone.key(Phone.Key.BACKSPACE); this.look(); this.click("donews");
+      assertTrue(this.host.did.stream().anyMatch(d -> d.startsWith("news ") && d.endsWith("x".repeat(500))), this.host.did.toString());
+   }
+
+   @Test void pastedTextKeepsItsRows() {
+      this.click("appnews"); this.click("newspost");
+      this.phone.type("Short title\r\nThis body is a separate paragraph with enough words\nto be longer\tthan sixty letters."); this.look();
+      this.click("donews");
+      assertTrue(this.did("news Short title|This body is a separate paragraph with enough words\nto be longer than sixty letters."), this.host.did.toString());
+      this.click("back"); this.click("appdots"); this.click("chatp1");
+      this.phone.type("one\r\ntwo"); this.look(); this.click("send");
+      assertTrue(this.did("send one two"), "a chat message has one row");
+   }
 }

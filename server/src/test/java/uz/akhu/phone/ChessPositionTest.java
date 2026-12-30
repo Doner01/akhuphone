@@ -88,4 +88,18 @@ class ChessPositionTest {
       assertFalse(fen("7k/8/8/8/8/8/8/KNN5 w - - 0 1").insufficient());
       assertFalse(new ChessPosition().insufficient());
    }
+
+   @Test void knowsWhichSideCouldEverMate() {
+      Object[][] all = {
+         {"7k/8/8/8/8/8/8/KR6 w - - 0 1", true, false}, {"7k/8/8/8/8/8/8/KN6 w - - 0 1", false, false}, {"7k/8/8/8/8/8/8/KB6 w - - 0 1", false, false},
+         {"7k/7p/8/8/8/8/8/KN6 w - - 0 1", true, true}, {"6qk/8/8/8/8/8/8/KN6 w - - 0 1", false, true}, {"6rk/8/8/8/8/8/8/KN6 w - - 0 1", true, true},
+         {"6rk/8/8/8/8/8/8/KB6 w - - 0 1", false, true}, {"6nk/8/8/8/8/8/8/KB6 w - - 0 1", true, true}, {"7k/8/8/8/8/8/8/KNN5 w - - 0 1", true, false},
+         {"7k/8/8/8/8/8/8/KBB5 w - - 0 1", true, false}, {"7k/8/8/8/8/8/P7/K7 w - - 0 1", true, false}
+      };
+      for (Object[] one : all) {
+         ChessPosition p = fen((String)one[0]);
+         assertEquals(one[1], p.canMate(true), "white " + one[0]);
+         assertEquals(one[2], p.canMate(false), "black " + one[0]);
+      }
+   }
 }

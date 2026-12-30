@@ -705,7 +705,7 @@ final class Ui {
             on.fill(new java.awt.geom.Ellipse2D.Double(size * 0.12, size * 0.03, size * 0.76, size * 0.5));
             edge(on, round, 120);
          });
-         text(g, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(), x + size / 2.0, y + size * 0.66, 2, size * 0.46, Color.WHITE, 1);
+         text(g, name.isEmpty() ? "?" : name.substring(0, after(name, 0)).toUpperCase(java.util.Locale.ROOT), x + size / 2.0, y + size * 0.66, 2, size * 0.46, Color.WHITE, 1);
       } else {
          under(g, s, Math.min(4.0, size / 30.0 + 1.0));
          Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);

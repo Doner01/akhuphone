@@ -294,6 +294,11 @@ public interface Host {
       public Line {
          reactions = reactions == null ? java.util.Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(reactions));
       }
+
+      /** The same after the message it answers was deleted. */
+      public Line unquoted() {
+         return new Line(this.time, this.from, this.mine, this.kind, this.text, this.replyTo, this.replyFrom, null, this.reactions, this.reacted, this.forwarded);
+      }
    }
 
    public record Person(String id, String name, boolean online) {

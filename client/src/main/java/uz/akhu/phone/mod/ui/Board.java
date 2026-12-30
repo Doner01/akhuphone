@@ -113,8 +113,8 @@ final class Board {
 
    private static final Color OFF = new Color(12171712);
 
-   private void count(Graphics2D g, int most) {
-      int n = Phone.letters(this.phone.field().s);
+   private void count(Graphics2D g, String text, int most) {
+      int n = Phone.letters(text);
       if (n > most * 4 / 5) {
          Ui.text(g, n + "/" + most, 496.0, 776.0, 1, 17.0, n >= most ? Ui.RED : Ui.GREY, 2);
       }
@@ -123,20 +123,23 @@ final class Board {
    private void post(Graphics2D g) {
       FriendPages.card(g, 150.0, 640.0);
       this.phone.editor(g, "Title, and the news below it", 160.0, 19, 48.0, 444.0, true);
-      this.count(g, LETTERS + TITLE);
       String s = this.phone.field().s.toString().strip();
+      String[] part = s.split("\n", 2);
+      String title = part[0].strip();
+      String text = part.length > 1 ? part[1].strip() : "";
+      this.count(g, text, LETTERS);
       this.round(g, "donews", "send", "Show to everybody", 270.0, s.isEmpty() ? OFF : Ui.BLUE, Color.WHITE, () -> {
          if (s.isEmpty()) {
             this.phone.note("Write something first.");
             return;
          }
 
-         String[] part = s.split("\n", 2);
-         String title = part[0].strip();
          if (Phone.letters(title) > TITLE) {
             this.phone.note(Words.of("The first line is the title. %s letters at most.", TITLE));
+         } else if (Phone.letters(text) > LETTERS) {
+            this.phone.note(Words.of("Too long. %s letters at most.", LETTERS));
          } else {
-            this.phone.host.postNews(title, part.length > 1 ? part[1].strip() : "", () -> this.done("newspost", "The news is out."));
+            this.phone.host.postNews(title, text, () -> this.done("newspost", "The news is out."));
          }
       });
       this.phone.title(g, "Write news", Ui.PAPER);
@@ -153,7 +156,7 @@ final class Board {
    private void report(Graphics2D g) {
       FriendPages.card(g, 150.0, 640.0);
       this.phone.editor(g, "What went wrong?", 160.0, 19, 48.0, 444.0, false);
-      this.count(g, LETTERS);
+      this.count(g, this.phone.field().s.toString(), LETTERS);
       boolean ready = !this.phone.field().s.toString().isBlank();
       this.round(g, "reportnext", "next", "Next", 270.0, ready ? Ui.BLUE : OFF, Color.WHITE, () -> {
          if (ready) {

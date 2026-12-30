@@ -151,4 +151,25 @@ class ChessServerTest {
       assertEquals("{damaged", Files.readString(file));
       assertEquals("legacy data", Files.readString(legacy));
    }
+
+   @Test void givingUpAgainstALoneKingIsADraw() throws Exception {
+      playing();
+      replacePosition("7k/8/8/8/8/8/8/KR6 w - - 0 1");
+      assertEquals("draw-material", act(a, "resign", "").get("state").getAsString());
+      act(a, "invite", ""); act(b, "accept", "");
+      replacePosition("7k/8/8/8/8/8/8/KR6 w - - 0 1");
+      assertEquals("white-wins-resign", act(b, "resign", "").get("state").getAsString());
+      act(a, "invite", ""); act(b, "accept", "");
+      assertEquals("black-wins-resign", act(a, "resign", "").get("state").getAsString());
+   }
+
+   @Test void onlyTheOtherPlayerCanTurnDownADrawOffer() {
+      playing();
+      assertTrue(request(b, a, "reject", "", revision).has("error"), "nothing was offered");
+      act(a, "offer", "");
+      assertTrue(request(a, b, "reject", "", revision).has("error"), "an offer cannot be taken back");
+      assertEquals("", act(b, "reject", "").get("offer").getAsString());
+      act(a, "offer", "");
+      assertEquals("draw-agreed", act(b, "draw", "").get("state").getAsString());
+   }
 }

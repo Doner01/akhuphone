@@ -66,6 +66,8 @@ final class Store {
    private final Map<String, Integer> old = new HashMap<>();
    private final Map<String, Map<Long, Store.Extra>> extras = new HashMap<>();
    private boolean damaged;
+   private final long started = System.currentTimeMillis();
+   private final Map<String, Long> edits = new HashMap<>();
    private final Map<String, byte[]> kept = new HashMap<>();
    private final ExecutorService disk = Executors.newSingleThreadExecutor(var0 -> new Thread(var0, "AkhuPhone saving"));
 
@@ -214,6 +216,15 @@ final class Store {
       this.later(() -> Files.writeString(this.extraFolder.resolve(chat), line, StandardOpenOption.CREATE, StandardOpenOption.APPEND));
    }
 
+   /** Another number after every deleted message and every reaction, so that a phone knows when its older pages are not true any more. */
+   long edits(UUID me, UUID chat) {
+      return this.edits.getOrDefault(this.key(me, chat), this.started);
+   }
+
+   private void edited(String chat) {
+      this.edits.merge(chat, this.started + 1L, (old, one) -> old + 1L);
+   }
+
    /** Reacts to a message. The same reaction again takes it back. */
    void react(UUID me, UUID chat, long time, String emoji) {
       String key = this.key(me, chat);
@@ -230,6 +241,8 @@ final class Store {
       if (extra.empty()) {
          all.remove(time);
       }
+
+      this.edited(key);
    }
 
    private void readPerson(Path var1) throws IOException {
@@ -493,6 +506,7 @@ final class Store {
          return false;
       } else {
          all.remove(line);
+         this.edited(key);
          this.old.remove(key);
          this.extras.getOrDefault(key, new HashMap<>()).remove(time);
          String text = String.join("", all.stream().map(Store::line).toList());

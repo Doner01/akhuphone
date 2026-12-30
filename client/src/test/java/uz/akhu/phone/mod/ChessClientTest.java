@@ -48,4 +48,22 @@ class ChessClientTest {
       callbacks.get(1).accept(JsonParser.parseString("{'chess':{'revision':7}}").getAsJsonObject());
       assertEquals(8, JsonParser.parseString(client.view("friend")).getAsJsonObject().get("revision").getAsInt());
    }
+
+   @Test void aGameThatCannotBeReadIsAskedForLessAndLessOften() {
+      long[] now = {1_000_000L};
+      List<JsonObject> requests = new ArrayList<>();
+      String[] answer = {"{'error':'Chess could not be loaded or saved.'}"};
+      ChessClient client = new ChessClient((request, back) -> { requests.add(request); back.accept(JsonParser.parseString(answer[0]).getAsJsonObject()); }, () -> now[0]);
+      for (int i = 0; i < 500; i++) client.view("friend");
+      assertEquals(1, requests.size(), "an error is no reason to ask in every picture");
+      for (int i = 0; i < 60 * 20; i++) { now[0] += 50; client.view("friend"); }
+      assertTrue(requests.size() <= 6, "asked " + requests.size() + " times in a minute");
+      requests.clear();
+      client.send("friend", "move", "e2", "e4", "");
+      for (int i = 0; i < 500; i++) client.view("friend");
+      assertEquals(List.of("move", "view"), requests.stream().map(r -> r.get("action").getAsString()).toList(), "a move that failed looks once at the board");
+      now[0] += 30000; requests.clear(); answer[0] = "{'chess':{'revision':3}}";
+      client.view("friend"); now[0] += 1500; client.view("friend");
+      assertEquals(2, requests.size(), "it works again: as often as before");
+   }
 }
