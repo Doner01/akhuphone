@@ -37,7 +37,7 @@ def shared = tasks.register('shared', Sync) {
         filter { String line ->
             // The game brings Gson 2.8.0, and Java 8 has no HTTP client like this.
             line.replace('JsonParser.parseString(', 'new com.google.gson.JsonParser().parse(').replace('JsonParser.parseReader(', 'new com.google.gson.JsonParser().parse(')
-                .replaceAll(/([\w.]+(?:\(\))?)\.deepCopy\(\)/, 'new com.google.gson.JsonParser().parse($1.toString()).getAsJsonObject()').replace('rows.isEmpty()', 'rows.size() == 0')
+                .replaceAll(/([\w.]+(?:\(\))?)\.deepCopy\(\)/, 'new com.google.gson.JsonParser().parse($1.toString()).getAsJsonObject()').replace('new Gson()', 'Records.GSON').replace('rows.isEmpty()', 'rows.size() == 0')
                 .replace('Objects.requireNonNull(Webcam.this);', '').replace('java.net.http.', 'uz.akhu.phone.http.')
                 .replace('Your Fabric API is too old', 'No browser on 1.12.2').replace('Update it, then try again.', 'It needs the newest Minecraft.')
         }
