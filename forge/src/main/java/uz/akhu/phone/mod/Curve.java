@@ -94,7 +94,7 @@ final class Curve {
          z3 = bit ? z4 : z5;
       }
 
-      byte[] big = x2.multiply(z2.modPow(P.subtract(BigInteger.TWO), P)).mod(P).toByteArray();
+      byte[] big = x2.multiply(z2.modPow(P.subtract(BigInteger.valueOf(2L)), P)).mod(P).toByteArray();
       byte[] little = new byte[32];
       for (int i = 0; i < 32 && i < big.length; i++) {
          little[i] = big[big.length - 1 - i];
