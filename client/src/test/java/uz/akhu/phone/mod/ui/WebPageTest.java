@@ -18,6 +18,7 @@ class WebPageTest {
    private final BufferedImage screen = new BufferedImage(1080, 1920, BufferedImage.TYPE_INT_ARGB_PRE);
    private final List<String> did = new ArrayList<>();
    private String state = "on";
+   private boolean full;
    private long now = 1_790_000_000_000L;
    private Phone phone;
    private FakeHost host;
@@ -29,6 +30,11 @@ class WebPageTest {
          @Override
          public String webState() {
             return WebPageTest.this.state;
+         }
+
+         @Override
+         public boolean webFull() {
+            return WebPageTest.this.full;
          }
 
          @Override
@@ -91,6 +97,29 @@ class WebPageTest {
       this.click("back");
       assertEquals(List.of("back ", "reload ", "close "), this.did.subList(1, 4));
       assertFalse(this.phone.surfing());
+   }
+
+   @Test
+   void thePhoneTurnsForThePageAndForAVideo() throws Exception {
+      this.click("appglobe");
+      this.click("rotate");
+      assertTrue(this.phone.wide());
+      assertEquals(new Phone.Video(false, true, true, 0, 0, 488, 960, 0), this.phone.video().getFirst());
+      this.save("wide");
+      this.click("address");
+      assertTrue(this.phone.typing());
+      this.phone.type("abc");
+      this.phone.key(Phone.Key.ENTER);
+      this.look();
+      this.click("rotate");
+      assertFalse(this.phone.wide());
+      this.full = true;
+      this.look();
+      assertTrue(this.phone.wide());
+      assertEquals(540, this.phone.video().getFirst().w());
+      this.full = false;
+      this.look();
+      assertFalse(this.phone.wide(), "it turns back");
    }
 
    @Test

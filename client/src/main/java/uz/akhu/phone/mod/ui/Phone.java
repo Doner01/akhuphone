@@ -230,12 +230,21 @@ public final class Phone {
          this.lies = !this.lies;
          this.host.sound("click");
       } else {
-         this.note("The phone turns in the camera, in photos and in calls.");
+         this.note("The phone turns in the camera, the browser, photos and calls.");
       }
    }
 
    private boolean turns() {
-      return List.of("camera", "photo", "clip", "on").contains(this.view());
+      return List.of("camera", "photo", "clip", "on").contains(this.view()) || this.view().equals("web") && this.web.ready();
+   }
+
+   void lie(boolean yes) {
+      this.lies = yes;
+   }
+
+   /** Whether the whole page is drawn on its side, and not only its icons. */
+   private boolean flat() {
+      return this.view().equals("web") && this.wide();
    }
 
    public boolean wide() {
@@ -1009,7 +1018,7 @@ public final class Phone {
       }
 
       Ui.night = this.dark() && PAPERS.contains(this.view());
-      Ui.tilt = this.wide();
+      Ui.tilt = this.wide() && !this.flat();
 
       try {
          this.page(img);
@@ -1153,7 +1162,7 @@ public final class Phone {
    }
 
    int hot(String id, double x, double y, double w, double h, Runnable act) {
-      this.hits.add(new Phone.Hit(id, new java.awt.geom.Rectangle2D.Double(x, y, w, h), act));
+      this.hits.add(new Phone.Hit(id, this.flat() ? new java.awt.geom.Rectangle2D.Double(540.0 - y - h, x, h, w) : new java.awt.geom.Rectangle2D.Double(x, y, w, h), act));
       return id.equals(this.over) && (this.down.isEmpty() || this.down.equals(id)) ? (this.down.equals(id) ? 2 : 1) : 0;
    }
 
@@ -1190,7 +1199,7 @@ public final class Phone {
 
    /** Says what an icon does while the mouse rests on it. */
    void tip(String id, String text, double cx, double top) {
-      if (text != null && id.equals(this.over) && this.down.isEmpty() && !Ui.tilt && !id.equals(this.clicked)) {
+      if (text != null && id.equals(this.over) && this.down.isEmpty() && !this.wide() && !id.equals(this.clicked)) {
          if (!id.equals(this.tipFor)) {
             this.tipFor = id;
             this.tipAt = this.now;
@@ -2026,11 +2035,13 @@ public final class Phone {
 
    void caret(Phone.Field f, List<int[]> rows, int first, double x0, double y0, double each) {
       this.focus = true;
-      int[] r = rows.get(Math.clamp(first + (long)((this.my - y0 - 10.0) / each), 0, rows.size() - 1));
+      int mx = this.flat() ? this.my : this.mx;
+      int my = this.flat() ? 540 - this.mx : this.my;
+      int[] r = rows.get(Math.clamp(first + (long)((my - y0 - 10.0) / each), 0, rows.size() - 1));
       int best = r[0];
 
       for (int i = r[0]; i <= Math.min(r[1], f.s.length()); i++) {
-         if (Math.abs(x0 + Ui.width(f.s.substring(r[0], i), 0, 23.5) - this.mx) < Math.abs(x0 + Ui.width(f.s.substring(r[0], best), 0, 23.5) - this.mx)) {
+         if (Math.abs(x0 + Ui.width(f.s.substring(r[0], i), 0, 23.5) - mx) < Math.abs(x0 + Ui.width(f.s.substring(r[0], best), 0, 23.5) - mx)) {
             best = i;
          }
       }
@@ -3183,10 +3194,10 @@ public final class Phone {
    record Page(String name, String arg) {
    }
 
-   /** A picture that the graphics card draws: a camera, or with web the browser. */
-   public record Video(boolean own, boolean web, int x, int y, int w, int h, int r) {
+   /** A picture that the graphics card draws: a camera, or with web the browser, which may lie on its side. */
+   public record Video(boolean own, boolean web, boolean lies, int x, int y, int w, int h, int r) {
       public Video(boolean own, int x, int y, int w, int h, int r) {
-         this(own, false, x, y, w, h, r);
+         this(own, false, false, x, y, w, h, r);
       }
    }
 }

@@ -293,8 +293,12 @@ final class Glass {
                TextureSetup page = this.web.get();
                if (page != null) {
                   // Two lines more at the top and the bottom, so the case does not show through the edge of the hole.
-                  double more = 2.0 / v.h();
-                  this.add(g, RenderPipelines.GUI_TEXTURED, page, 32 + v.x(), 30 + v.y(), v.w(), v.h() + 4, 0.0, 0.0, 0.0, -more, 1.0, 1.0 + more);
+                  this.turned = v.lies();
+                  double more = 2.0 / (this.turned ? v.w() : v.h());
+                  int x = this.turned ? 2 : 0;
+                  int y = 2 - x;
+                  this.add(g, RenderPipelines.GUI_TEXTURED, page, 32 + v.x() - x, 32 + v.y() - y, v.w() + 2 * x, v.h() + 2 * y, 0.0, 0.0, 0.0, -more, 1.0, 1.0 + more);
+                  this.turned = false;
                   g.nextStratum();
                }
 
@@ -462,6 +466,36 @@ final class Glass {
       double sz = m[4] * x + m[5] * y + m[8] * d;
       double k = this.far() / (this.far() + sz);
       return new double[]{this.now.x * this.w + sx * k, this.now.y * this.h + sy * k};
+   }
+
+   private Phone.Video page() {
+      for (Phone.Video v : this.videos) {
+         if (v.web()) {
+            return v;
+         }
+      }
+
+      return null;
+   }
+
+   /** How wide and high the page in the browser is, or null without one. */
+   int[] pageSize() {
+      Phone.Video v = this.page();
+      return v == null ? null : (v.lies() ? new int[]{v.h(), v.w()} : new int[]{v.w(), v.h()});
+   }
+
+   /** Where this point is on the page in the browser. The last number is 1 on the page and 0 outside. */
+   int[] onPage(double mx, double my) {
+      Phone.Video v = this.page();
+      if (v == null) {
+         return new int[3];
+      }
+
+      int[] at = this.point(mx, my);
+      int x = at[0] - v.x();
+      int y = at[1] - v.y();
+      int in = x >= 0 && x < v.w() && y >= 0 && y < v.h() ? 1 : 0;
+      return v.lies() ? new int[]{y, v.w() - 1 - x, in} : new int[]{x, y, in};
    }
 
    int[] point(double mx, double my) {

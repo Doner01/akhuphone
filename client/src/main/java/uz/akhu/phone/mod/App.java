@@ -1719,6 +1719,11 @@ final class App implements Host {
    }
 
    @Override
+   public boolean webFull() {
+      return this.game.webFull();
+   }
+
+   @Override
    public String webAddress() {
       return this.game.webAddress();
    }
@@ -2073,6 +2078,10 @@ final class App implements Host {
 
       default String webState() {
          return "";
+      }
+
+      default boolean webFull() {
+         return false;
       }
 
       default String webAddress() {

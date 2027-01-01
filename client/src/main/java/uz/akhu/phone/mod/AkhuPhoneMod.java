@@ -292,6 +292,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
 
    private void tick() {
       if (this.web != null) {
+         int[] page = this.glass.pageSize();
+         if (page != null) {
+            this.web.size(page[0], page[1]);
+         }
+
          this.web.tick(this.app.surfing());
       }
 
@@ -403,6 +408,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    @Override
    public String webState() {
       return this.web == null ? this.install : this.web.state();
+   }
+
+   @Override
+   public boolean webFull() {
+      return this.web != null && this.web.full();
    }
 
    @Override

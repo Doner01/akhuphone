@@ -60,7 +60,7 @@ final class Words {
       {"Voice volume", "Ovoz balandligi", "Громкость голоса"},
       {"Speaker or headphones", "Karnay yoki quloqchin", "Динамик или наушники"},
       {"No speaker found", "Karnay topilmadi", "Динамик не найден"},
-      {"The phone turns in the camera, in photos and in calls.", "Telefon kamera, rasm va qo'ng'iroqda aylanadi.", "Телефон поворачивается в камере, фото и звонках."},
+      {"The phone turns in the camera, the browser, photos and calls.", "Telefon kamera, brauzer, rasm va qo'ng'iroqda aylanadi.", "Телефон поворачивается в камере, браузере, фото и звонках."},
       {"Video sent to %s", "Video yuborildi: %s", "Видео отправлено: %s"},
       {"Voice message", "Ovozli xabar", "Голосовое сообщение"},
       {"Recording...", "Yozilmoqda...", "Запись..."},

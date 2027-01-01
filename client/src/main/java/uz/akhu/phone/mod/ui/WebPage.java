@@ -4,6 +4,7 @@ import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.geom.AffineTransform;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -14,10 +15,16 @@ import java.util.Locale;
 public final class WebPage {
    static final String START = "https://www.google.com/";
    static final String INSTAGRAM = "https://www.instagram.com/";
-   public static final int TOP = 126;
+   private static final int TOP = 126;
+   /** The bar above the page while the phone lies on its side. */
+   private static final int LOW = 52;
    public static final int W = 540;
    public static final int H = 794;
+   private static final Color NONE = new Color(0, 0, 0, 0);
    private final Phone phone;
+   private boolean full;
+   /** How the phone was before the video took the whole screen. */
+   private boolean lay;
 
    WebPage(Phone phone) {
       this.phone = phone;
@@ -27,11 +34,6 @@ public final class WebPage {
    public static boolean safe(String url) {
       String low = url.toLowerCase(Locale.ROOT);
       return low.startsWith("https://") || low.startsWith("http://");
-   }
-
-   /** Whether a point of the phone is on the page. */
-   public static boolean on(int x, int y) {
-      return x >= 0 && x < W && y >= TOP && y < TOP + H;
    }
 
    /** What was typed is an address, or something to look for. */
@@ -56,6 +58,8 @@ public final class WebPage {
    }
 
    void enter() {
+      this.full = false;
+      this.phone.lie(false);
       this.phone.host.web("open", this.phone.page.arg());
    }
 
@@ -74,25 +78,25 @@ public final class WebPage {
 
    void draw(Graphics2D g) {
       String state = this.phone.host.webState();
+      if (this.full != (this.ready() && this.phone.host.webFull())) {
+         // A video on the whole screen turns the phone, and it turns back afterwards.
+         this.full = !this.full;
+         this.lay = this.full ? this.phone.wide() : this.lay;
+         this.phone.lie(this.full || this.lay);
+         this.phone.wake(16);
+      }
+
+      if (this.phone.wide()) {
+         this.wide(g, state);
+         return;
+      }
+
       Ui.fill(g, new Rectangle(0, 0, 540, 960), Color.WHITE);
       this.phone.status(g, Ui.INK);
-      this.phone.button(g, "back", "close", 34.0, 94.0, 19.0, new Color(0, 0, 0, 0), Ui.INK, this.phone::back);
+      this.phone.button(g, "back", "close", 34.0, 94.0, 19.0, NONE, Ui.INK, this.phone::back);
       if (this.ready()) {
-         this.phone.button(g, "webback", "back", 80.0, 94.0, 19.0, new Color(0, 0, 0, 0), Ui.BLUE, () -> this.phone.host.web("back", ""));
-         this.phone.button(g, "reload", "reload", 506.0, 94.0, 19.0, new Color(0, 0, 0, 0), Ui.BLUE, () -> this.phone.host.web("reload", ""));
-         Ui.fill(g, Ui.round(108.0, 72.0, 372.0, 44.0, 22.0), Ui.SOFT);
-         if (this.phone.typing()) {
-            this.phone.editor(g, "Search or type an address", 71.0, 1, 128.0, 332.0, false);
-         } else {
-            this.phone.hot("address", 108.0, 72.0, 372.0, 44.0, () -> {
-               this.phone.forget("web" + this.phone.page.arg());
-               this.phone.focus(true);
-            });
-            String at = state.equals("loads") ? Words.of("Loading…") : host(this.phone.host.webAddress());
-            Ui.text(g, Ui.fit(at, 0, 22.0, 332.0), 294.0, 101.0, 0, 22.0, Ui.INK, 1);
-         }
-
-         this.phone.hole(g, new Phone.Video(false, true, 0, TOP, W, H, 0));
+         this.tools(g, state, 540.0, 94.0);
+         this.phone.hole(g, new Phone.Video(false, true, false, 0, TOP, W, H, 0));
          // The address changes without a click here.
          this.phone.wake(250);
       } else if (state.isEmpty() || state.equals("offline")) {
@@ -119,5 +123,40 @@ public final class WebPage {
       }
 
       this.phone.bar(g, Ui.INK);
+   }
+
+   private void tools(Graphics2D g, String state, double w, double y) {
+      this.phone.button(g, "webback", "back", 76.0, y, 19.0, NONE, Ui.BLUE, () -> this.phone.host.web("back", ""));
+      this.phone.button(g, "rotate", "rotate", w - 70.0, y, 19.0, NONE, Ui.BLUE, this.phone::rotate);
+      this.phone.button(g, "reload", "reload", w - 30.0, y, 19.0, NONE, Ui.BLUE, () -> this.phone.host.web("reload", ""));
+      double room = w - 200.0;
+      Ui.fill(g, Ui.round(102.0, y - 22.0, room, 44.0, 22.0), Ui.SOFT);
+      if (this.phone.typing()) {
+         this.phone.editor(g, "Search or type an address", y - 23.0, 1, 122.0, room - 40.0, false);
+      } else {
+         this.phone.hot("address", 102.0, y - 22.0, room, 44.0, () -> {
+            this.phone.forget("web" + this.phone.page.arg());
+            this.phone.focus(true);
+         });
+         String at = state.equals("loads") ? Words.of("Loading…") : host(this.phone.host.webAddress());
+         Ui.text(g, Ui.fit(at, 0, 22.0, room - 40.0), 102.0 + room / 2.0, y + 7.0, 0, 22.0, Ui.INK, 1);
+      }
+   }
+
+   /** The phone lies on its side: a low bar, and nothing at all around a video on the whole screen. */
+   private void wide(Graphics2D g, String state) {
+      int top = this.full ? 0 : LOW;
+      if (!this.full) {
+         AffineTransform old = g.getTransform();
+         g.translate(540.0, 0.0);
+         g.rotate(Math.PI / 2.0);
+         Ui.fill(g, new Rectangle(0, 0, 960, LOW), Color.WHITE);
+         this.phone.button(g, "back", "close", 34.0, 26.0, 19.0, NONE, Ui.INK, this.phone::back);
+         this.tools(g, state, 960.0, 26.0);
+         g.setTransform(old);
+      }
+
+      this.phone.hole(g, new Phone.Video(false, true, true, 0, 0, 540 - top, 960, 0));
+      this.phone.wake(250);
    }
 }

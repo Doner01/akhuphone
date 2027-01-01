@@ -147,6 +147,11 @@ public interface Host {
       return "";
    }
 
+   /** Whether a video of the page wants the whole screen. */
+   default boolean webFull() {
+      return false;
+   }
+
    default String webAddress() {
       return "";
    }
