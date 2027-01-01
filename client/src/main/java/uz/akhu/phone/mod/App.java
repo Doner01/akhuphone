@@ -565,7 +565,7 @@ final class App implements Host {
                float loud = this.level();
                for (var one : o.getAsJsonArray("s")) {
                   JsonArray s = one.getAsJsonArray();
-                  this.game.noise(new Noise(s.get(0).getAsString(), Math.clamp(s.get(1).getAsFloat(), 0.0F, 1.0F) * loud, s.get(2).getAsFloat()));
+                  this.game.noise(new Noise(s.get(0).getAsString(), Math.clamp(s.get(1).getAsFloat(), 0.0F, 1.0F) * Math.min(1.0F, loud), s.get(2).getAsFloat()));
                }
             }
             break;
@@ -1939,19 +1939,34 @@ final class App implements Host {
    }
 
    private float level() {
+      return this.part("volume", 100, 200);
+   }
+
+   /** A setting in percent. */
+   private float part(String key, int standard, int most) {
       try {
-         return Math.clamp(Float.parseFloat(this.get("volume", "100")) / 100.0F, 0.0F, 1.0F);
+         return Math.clamp(Float.parseFloat(this.get(key, String.valueOf(standard))), 0.0F, most) / 100.0F;
       } catch (NumberFormatException e) {
-         return 1.0F;
+         return standard / 100.0F;
       }
    }
 
    private void voice() {
       float volume = this.level();
       String output = this.get("output", "Standard");
-
+      this.game.tune(this.part("micvolume", 100, 200), this.part("gate", 50, 100), this.get("clean", "on").equals("on"));
       String mic = this.get("microphone", "Standard");
       this.game.voice(this.get("speaker", "on").equals("on"), volume, mic.equals("Standard") ? "" : mic, output.equals("Standard") ? "" : output);
+   }
+
+   @Override
+   public void testMic(boolean on) {
+      this.game.testMic(on);
+   }
+
+   @Override
+   public double micLevel() {
+      return this.game.micLevel();
    }
 
    @Override
@@ -1989,6 +2004,18 @@ final class App implements Host {
       void mute(boolean var1);
 
       void voice(boolean on, float loud, String microphone, String speaker);
+
+      default void tune(double gain, double gate, boolean clean) {
+      }
+
+      /** Plays the own microphone back to the player. */
+      default void testMic(boolean on) {
+      }
+
+      /** From 0 to 1, or -1 while the microphone is closed. */
+      default double micLevel() {
+         return -1.0;
+      }
 
       /** Plays a sound from the other end of a call. */
       void noise(Noise noise);

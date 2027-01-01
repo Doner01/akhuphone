@@ -116,9 +116,12 @@ final class AlSound {
 
       @Override
       public void play(short[] frame) {
+         double loud = this.volume.getAsDouble();
+         // OpenAL itself goes no higher than 1.
+         Codec.louder(frame, Math.max(1.0, loud));
          int buffer = AL10.alGenBuffers();
          AL10.alBufferData(buffer, 4353, frame, 48000);
-         AL10.alSourcef(this.source, 4106, (float)this.volume.getAsDouble());
+         AL10.alSourcef(this.source, 4106, (float)Math.min(1.0, loud));
          AL10.alSourceQueueBuffers(this.source, buffer);
          if (AL10.alGetSourcei(this.source, 4112) != 4114) {
             AL10.alSourcePlay(this.source);

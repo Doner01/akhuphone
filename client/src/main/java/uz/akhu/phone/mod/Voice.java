@@ -21,6 +21,10 @@ final class Voice {
    private volatile boolean open;
    private volatile long heard;
    private boolean speakerBroken;
+   private volatile double gain = 1.0;
+   private volatile double gate = 0.5;
+   private volatile boolean clean = true;
+   private volatile double level = -1.0;
 
    Voice(Voice.Opener<Voice.Mic> mics, Voice.Opener<Voice.Speaker> speakers, Executor game, Consumer<byte[]> send, Consumer<String> say) {
       this.mics = mics;
@@ -32,6 +36,18 @@ final class Voice {
 
    boolean open() {
       return this.open || this.mic != null;
+   }
+
+   /** How loud the microphone is, how loud a voice must be to be sent, and whether noise is taken out. */
+   void tune(double gain, double gate, boolean clean) {
+      this.gain = gain;
+      this.gate = gate;
+      this.clean = clean;
+   }
+
+   /** What the microphone hears now, as with the gate, or -1 while it is closed. */
+   double level() {
+      return this.level;
    }
 
    void mic(boolean on) {
@@ -108,20 +124,33 @@ final class Voice {
          try (Voice.Mic device = this.mics.open()) {
             Codec.Out codec = new Codec.Out();
             Codec.Gate gate = new Codec.Gate();
+            Clean cleaner = new Clean();
             short[] frame = new short[Codec.FRAME];
+            // The moment before a voice is loud enough, or words would lose their first letter.
+            short[] before = new short[Codec.FRAME];
+            boolean was = true;
             long last = System.currentTimeMillis();
 
             while (this.mic == me) {
                if (device.read(frame)) {
                   last = System.currentTimeMillis();
-                  if (gate.open(frame)) {
-                     byte[] packet = codec.encode(frame);
-                     synchronized (this.sending) {
-                        if (this.mic == me) {
-                           this.send.accept(packet);
-                        }
-                     }
+                  if (this.clean) {
+                     cleaner.clean(frame);
                   }
+
+                  Codec.louder(frame, this.gain);
+                  this.level = Codec.heard(frame);
+                  boolean loud = gate.open(this.level, this.gate);
+                  if (loud && !was) {
+                     this.send(me, codec.encode(before));
+                  }
+
+                  if (loud) {
+                     this.send(me, codec.encode(frame));
+                  }
+
+                  was = loud;
+                  System.arraycopy(frame, 0, before, 0, frame.length);
                } else {
                   if (System.currentTimeMillis() - last > 3000L) {
                      throw new IOException("The microphone gives no sound.");
@@ -138,6 +167,7 @@ final class Voice {
          } catch (InterruptedException var28) {
             me.interrupt();
          } finally {
+            this.level = -1.0;
             this.open = false;
          }
       }
@@ -151,6 +181,14 @@ final class Voice {
             }
          }
       });
+   }
+
+   private void send(Thread me, byte[] packet) {
+      synchronized (this.sending) {
+         if (this.mic == me) {
+            this.send.accept(packet);
+         }
+      }
    }
 
    private void play() {

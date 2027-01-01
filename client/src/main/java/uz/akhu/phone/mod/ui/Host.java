@@ -60,6 +60,15 @@ public interface Host {
 
    List<String> speakers();
 
+   /** Plays the own microphone back to the player. */
+   default void testMic(boolean on) {
+   }
+
+   /** What the microphone hears, from 0 to 1, or -1 while it is closed. */
+   default double micLevel() {
+      return -1.0;
+   }
+
    String get(String var1, String var2);
 
    void set(String var1, String var2);

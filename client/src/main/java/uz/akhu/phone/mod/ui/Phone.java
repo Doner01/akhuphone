@@ -112,7 +112,7 @@ public final class Phone {
    /** The pages with a light background, which dark mode turns dark. The others are dark anyway. */
    private static final java.util.Set<String> PAPERS = java.util.Set.of(
       "leaders", "chess", "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto",
-      "search", "forward", "map", "news", "newspost", "report", "reportview", "reports", "reportopen", "ringtone", "web"
+      "search", "forward", "map", "news", "newspost", "report", "reportview", "reports", "reportopen", "ringtone", "web", "voice"
    );
    /** The pages with a field to search in below the title. */
    private static final java.util.Set<String> LISTS = java.util.Set.of("people", "search", "forward", "newgroup");
@@ -133,6 +133,7 @@ public final class Phone {
    private final MapPage map = new MapPage(this);
    private final Board board = new Board(this);
    private final Tones tones = new Tones(this);
+   private final VoicePage voices = new VoicePage(this);
    private final WebPage web = new WebPage(this);
    private final Weather weather = new Weather(this);
    /** Whether the mouse holds the map. */
@@ -179,6 +180,7 @@ public final class Phone {
       this.filming(false);
       this.tools.stop();
       this.host.recordDrop();
+      this.voices.leave();
       this.host.stopPlaying();
       this.games.pause();
       if (this.page.name.equals("note")) {
@@ -414,8 +416,8 @@ public final class Phone {
       this.fromY = y;
       if (this.onGame) {
          this.games.press(this.view(), x, y);
-      } else if (this.down.equals("volume")) {
-         this.volume(x);
+      } else if (this.down.startsWith(VoicePage.SLIDE)) {
+         this.voices.slide(this.down, x);
       }
    }
 
@@ -437,8 +439,8 @@ public final class Phone {
             this.pressX = x;
             this.dragY = y;
          }
-      } else if (this.down.equals("volume")) {
-         this.volume(x);
+      } else if (this.down.startsWith(VoicePage.SLIDE)) {
+         this.voices.slide(this.down, x);
       } else {
          if (!this.dragging && Math.abs(y - this.pressY) > 10) {
             this.dragging = true;
@@ -754,6 +756,7 @@ public final class Phone {
       this.games.pause();
       this.tools.stop();
       this.host.recordDrop();
+      this.voices.leave();
       this.host.stopPlaying();
       if (this.page.name.equals("web")) {
          this.host.web("close", "");
@@ -830,18 +833,6 @@ public final class Phone {
       this.target = Math.clamp(this.target + by, 0.0, Math.max(0.0, this.most));
       if (this.page.name.equals("thread") && !this.aside && this.most < 1.0E8 && this.target > this.most - 300.0) {
          this.host.older(this.page.arg);
-      }
-   }
-
-   private void volume(int x) {
-      this.host.set("volume", String.valueOf(Math.clamp(Math.round((x - 90) / 330.0 * 100.0), 0, 100)));
-   }
-
-   int level() {
-      try {
-         return Math.clamp((long)Integer.parseInt(this.host.get("volume", "100")), 0, 100);
-      } catch (NumberFormatException var2) {
-         return 100;
       }
    }
 
@@ -1106,6 +1097,9 @@ public final class Phone {
             break;
          case "ringtone":
             this.tones.draw(g);
+            break;
+         case "voice":
+            this.voices.draw(g);
             break;
          case "ringing":
             this.ringing(g);
@@ -2640,7 +2634,8 @@ public final class Phone {
          this.label(g, "end", 270.0, 898.0);
          this.button(g, "rotate", "rotate", 185.0, 830.0, 22.0, new Color(112, 112, 118, 165), Color.WHITE, this::rotate);
          this.button(g, "quieter", "speaker", 355.0, 830.0, 22.0, new Color(112, 112, 118, 165), Color.WHITE, () -> {
-            int v = this.level() > 80 ? 70 : (this.level() > 50 ? 40 : 100);
+            int now = VoicePage.value(this.host, "volume");
+            int v = now < 100 ? 100 : (now < 150 ? 150 : (now < 200 ? 200 : 50));
             this.host.set("volume", String.valueOf(v));
             this.note(Words.of("Volume %s", v + "%"));
          });
@@ -3014,24 +3009,9 @@ public final class Phone {
       Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 83.0, 464.0, 1.0), Ui.LINE);
       this.toggle(g, "Quiet", "No banners for new messages", "quiet", "off", y + 84.0);
       Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 167.0, 464.0, 1.0), Ui.LINE);
-      int vol = this.level();
-      Icons.draw(g, "speaker", 62.0, y + 212.0, 28.0, Ui.GREY);
-      int sx = this.hot("volume", 75.0, y + 186.0, 360.0, 52.0, null);
-      double vx = 90.0 + 330 * vol / 100.0;
-      Ui.sink(g, Ui.round(90.0, y + 207.5, 330.0, 9.0, 4.5), new Color(14013916));
-      Ui.raise(g, Ui.round(90.0, y + 207.5, Math.max(9.0, vx - 90.0), 9.0, 4.5), Ui.BLUE, 0.5);
-      Shape knob = Ui.circle(vx, y + 212.0, sx > 0 ? 17.0 : 15.0);
-      Ui.asIs(() -> Ui.raise(g, knob, new Color(0xF4F4F6), 3.0));
-      Ui.text(g, vol + "%", 500.0, y + 219.0, 1, 19.0, Ui.GREY, 2);
+      this.link(g, "voice", "Voice and microphone", "", y + 177.0);
       Ui.fill(g, new java.awt.geom.Rectangle2D.Double(48.0, y + 255.0, 464.0, 1.0), Ui.LINE);
-      int ring = this.hot("ringtone", 24.0, y + 256.0, 492.0, 68.0, () -> this.click(() -> this.go("ringtone", "", "push")));
-      if (ring > 0) {
-         Ui.fill(g, Ui.round(28.0, y + 260.0, 484.0, 60.0, 20.0), new Color(0, 0, 0, ring == 2 ? 26 : 12));
-      }
-
-      Ui.text(g, Words.of("Ringing tone"), 48.0, y + 298.0, 1, 23.0, Ui.INK, 0);
-      Ui.text(g, Tones.chosen(this.host, ""), 474.0, y + 298.0, 0, 20.0, Ui.GREY, 2);
-      Icons.draw(g, "next", 492.0, y + 290.0, 20.0, new Color(11053232));
+      this.link(g, "ringtone", "Ringing tone", Tones.chosen(this.host, ""), y + 256.0);
       y += 354.0;
       y = this.card(g, "Calls", y, 168.0);
       this.toggle(g, "Game sounds in calls", "Hear what happens around your friend", "callsounds", "on", y);
@@ -3072,9 +3052,6 @@ public final class Phone {
       y = this.card(g, "Camera", y, 84.0);
       this.toggle(g, "Smooth camera", "Up to 60 fps. Turn off if chunks lag", "smooth", "on", y);
       y += 114.0;
-      y = this.devices(g, "Microphone", "microphone", "No microphone found", this.host.microphones(), y);
-      y += 30.0;
-      y = this.devices(g, "Speaker or headphones", "output", "No speaker found", this.host.speakers(), y);
       if (this.host.me() != null) {
          Ui.text(g, Words.of("Signed in as %s", this.host.me()), 270.0, y + 44.0, 0, 20.0, Ui.GREY, 1);
       }
@@ -3085,8 +3062,20 @@ public final class Phone {
       this.foot(g, Ui.PAPER);
    }
 
+   /** A row that opens another page. */
+   private void link(Graphics2D g, String page, String name, String now, double y) {
+      int s = this.hot(page, 24.0, y, 492.0, 68.0, () -> this.click(() -> this.go(page, "", "push")));
+      if (s > 0) {
+         Ui.fill(g, Ui.round(28.0, y + 4.0, 484.0, 60.0, 20.0), new Color(0, 0, 0, s == 2 ? 26 : 12));
+      }
+
+      Ui.text(g, Words.of(name), 48.0, y + 42.0, 1, 23.0, Ui.INK, 0);
+      Ui.text(g, now, 474.0, y + 42.0, 0, 20.0, Ui.GREY, 2);
+      Icons.draw(g, "next", 492.0, y + 34.0, 20.0, new Color(11053232));
+   }
+
    /** A card to choose a microphone or a speaker. */
-   private double devices(Graphics2D g, String title, String key, String none, List<String> all, double from) {
+   double devices(Graphics2D g, String title, String key, String none, List<String> all, double from) {
       double y = this.card(g, title, from, Math.max(1, all.size()) * 66);
       if (all.isEmpty()) {
          Ui.text(g, Words.of(none), 48.0, y + 41.0, 0, 22.5, Ui.GREY, 0);
@@ -3116,13 +3105,13 @@ public final class Phone {
       return y;
    }
 
-   private double card(Graphics2D g, String name, double y, double h) {
+   double card(Graphics2D g, String name, double y, double h) {
       Ui.text(g, Words.of(name), 44.0, y + 26.0, 2, 20.0, Ui.GREY, 0);
       Ui.raise(g, Ui.round(24.0, y + 40.0, 492.0, h, 26.0), Ui.CARD, 3.0);
       return y + 40.0;
    }
 
-   private void toggle(Graphics2D g, String name, String under, String key, String standard, double y) {
+   void toggle(Graphics2D g, String name, String under, String key, String standard, double y) {
       String yes = key.equals("font") ? "block" : "on";
       String no = key.equals("font") ? "inter" : "off";
       boolean on = this.host.get(key, standard).equals(yes);
