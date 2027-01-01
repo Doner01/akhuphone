@@ -94,6 +94,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private boolean muted;
    /** The player hears the own microphone, in the settings. */
    private volatile boolean testing;
+   private int ticks;
    private boolean speaker = true;
    private volatile float volume = 1.0F;
    private volatile String chosenMic = "";
@@ -301,7 +302,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       }
 
       this.surface.tick(this.game);
-      this.sky = this.lookUp();
+      // Twice a second is enough for the weather.
+      if (this.ticks++ % 10 == 0) {
+         this.sky = this.lookUp();
+      }
+
       if (!this.listening && this.game.getSoundManager() != null) {
          this.listening = true;
          this.game.getSoundManager().addListener(this::heard);

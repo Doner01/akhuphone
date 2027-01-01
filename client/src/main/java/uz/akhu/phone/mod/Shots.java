@@ -90,10 +90,11 @@ final class Shots {
       );
    }
 
-   /** An extra picture costs as much as a frame of the game. Below 50 frames a second there are fewer of them, down to 20. */
+   /** An extra picture costs as much as a frame of the game. Below 50 frames a second there are fewer of them, and on a slow
+    * computer only one for every three frames, down to 8 a second, so that the camera does not halve the speed of the game. */
    static double gap(double gap, double frame, double step) {
       if (frame > 20_000_000.0) {
-         return Math.min(Math.max(gap, step) * 1.1, 50_000_000.0);
+         return Math.min(Math.max(gap, step) * 1.1, Math.clamp(frame * 3.0, 50_000_000.0, 125_000_000.0));
       }
 
       return frame < 17_500_000.0 ? Math.max(step, gap * 0.98) : Math.max(step, gap);

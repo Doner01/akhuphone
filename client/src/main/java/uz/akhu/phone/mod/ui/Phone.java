@@ -1761,8 +1761,11 @@ public final class Phone {
 
    void empty(Graphics2D g, String icon, String a, String b) {
       Icons.draw(g, icon, 270.0, 410.0, 90.0, new Color(13027022));
-      Ui.text(g, Words.of(a), 270.0, 500.0, 2, 27.0, Ui.INK, 1);
-      Ui.text(g, Words.of(b), 270.0, 536.0, 0, 21.0, Ui.GREY, 1);
+      String title = Words.of(a);
+      String under = Words.of(b);
+      // Some languages need more room.
+      Ui.text(g, title, 270.0, 500.0, 2, Math.min(27.0, 27.0 * 470.0 / Ui.width(title, 2, 27.0)), Ui.INK, 1);
+      Ui.text(g, under, 270.0, 536.0, 0, Math.min(21.0, 21.0 * 480.0 / Ui.width(under, 0, 21.0)), Ui.GREY, 1);
    }
 
    static void online(Graphics2D g, double x, double y, Color paper) {

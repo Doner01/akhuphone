@@ -104,7 +104,8 @@ final class VoicePage {
       Ui.text(g, right, 492.0, y + 34.0, 1, 19.0, Ui.GREY, 2);
       int s = this.phone.hot(SLIDE + key, LEFT - 18.0, y + 44.0, LONG + 36.0, 38.0, null);
       double x = LEFT + LONG * value(this.phone.host, key) / most(key);
-      Ui.sink(g, Ui.round(LEFT, y + 58.5, LONG, 9.0, 4.5), new Color(14013916));
+      Color track = Ui.night ? new Color(0x56565E) : new Color(14013916);
+      Ui.asIs(() -> Ui.sink(g, Ui.round(LEFT, y + 58.5, LONG, 9.0, 4.5), track));
       if (full > 0.0) {
          Ui.fill(g, Ui.round(LEFT, y + 58.5, Math.max(9.0, LONG * full), 9.0, 4.5), colour);
       }

@@ -228,6 +228,10 @@ final class RinkuWeb implements Web {
          this.shown = shown;
          this.browser.setAudioMuted(!shown);
          this.browser.setFocus(shown);
+         // A video that nobody sees would slow the game down for another minute. It goes on when the page is back.
+         this.browser.executeJavaScript(shown
+            ? "document.querySelectorAll('video,audio').forEach(v=>{if(v.akhu){v.akhu=0;v.play().catch(()=>{})}})"
+            : "document.querySelectorAll('video,audio').forEach(v=>{if(!v.paused){v.akhu=1;v.pause()}})", "", 0);
       }
 
       String at = this.browser.getURL();

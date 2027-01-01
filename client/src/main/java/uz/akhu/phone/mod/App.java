@@ -14,6 +14,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -132,6 +133,7 @@ final class App implements Host {
    record Noise(String name, float loud, float pitch) {
    }
 
+   private volatile boolean unsaved;
    private Boolean webcam;
    private List<String> mics;
    private final Map<String, BufferedImage> heads = new HashMap<>();
@@ -292,7 +294,10 @@ final class App implements Host {
    /** What is being written right now is finished first, so that no file is left half written. */
    void quit() {
       try {
-         this.thread.execute(this.thread::shutdownNow);
+         this.thread.execute(() -> {
+            this.save();
+            this.thread.shutdownNow();
+         });
          this.thread.awaitTermination(2L, TimeUnit.SECONDS);
       } catch (RejectedExecutionException e) {
          return;
@@ -1899,6 +1904,37 @@ final class App implements Host {
       return this.saved.getProperty(key, standard);
    }
 
+   /** Saves the settings a little later, because a slider changes them many times a second. */
+   private void keep() {
+      if (!this.unsaved) {
+         this.unsaved = true;
+         try {
+            this.thread.schedule(() -> this.safe(this::save), 300L, TimeUnit.MILLISECONDS);
+         } catch (RejectedExecutionException e) {
+            this.save();
+         }
+      }
+   }
+
+   /** A new file takes the place of the old one only when it is complete, so a crash cannot cost the settings. */
+   private void save() {
+      if (!this.unsaved) {
+         return;
+      }
+
+      this.unsaved = false;
+      Path fresh = this.folder.resolve("phone.properties.new");
+      try {
+         try (Writer out = Files.newBufferedWriter(fresh)) {
+            this.saved.store(out, null);
+         }
+
+         Files.move(fresh, this.file(), StandardCopyOption.REPLACE_EXISTING);
+      } catch (IOException e) {
+         AkhuPhoneMod.LOG.warn("The phone settings cannot be saved", e);
+      }
+   }
+
    @Override
    public void set(String key, String value) {
       this.set(key, value, true);
@@ -1920,12 +1956,7 @@ final class App implements Host {
 
       if (!value.equals(this.saved.getProperty(key))) {
          this.saved.setProperty(key, value);
-
-         try (Writer out = Files.newBufferedWriter(this.file())) {
-            this.saved.store(out, null);
-         } catch (IOException var9) {
-            AkhuPhoneMod.LOG.warn("The phone settings cannot be saved", var9);
-         }
+         this.keep();
 
          if (key.equals("smooth")) {
             this.lens();

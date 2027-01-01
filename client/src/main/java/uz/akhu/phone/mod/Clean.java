@@ -16,8 +16,15 @@ final class Clean {
    private final double[] noise = new double[BINS];
    private final double[] gain = new double[BINS];
    private int seen;
+   private static final double[] COS = new double[SIZE / 2];
+   private static final double[] SIN = new double[SIZE / 2];
 
    static {
+      for (int i = 0; i < SIZE / 2; i++) {
+         COS[i] = Math.cos(2.0 * Math.PI * i / SIZE);
+         SIN[i] = Math.sin(2.0 * Math.PI * i / SIZE);
+      }
+
       for (int i = 0; i < WINDOW.length; i++) {
          WINDOW[i] = Math.sin(Math.PI * (i + 0.5) / WINDOW.length);
       }
@@ -90,10 +97,9 @@ final class Clean {
       }
 
       for (int len = 2; len <= n; len <<= 1) {
-         double angle = 2.0 * Math.PI / len * (back ? 1 : -1);
          for (int k = 0; k < len / 2; k++) {
-            double c = Math.cos(angle * k);
-            double s = Math.sin(angle * k);
+            double c = COS[k * (n / len)];
+            double s = (back ? 1.0 : -1.0) * SIN[k * (n / len)];
             for (int i = k; i < n; i += len) {
                int j = i + len / 2;
                double a = re[j] * c - im[j] * s;

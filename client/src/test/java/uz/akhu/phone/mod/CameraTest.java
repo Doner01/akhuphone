@@ -97,7 +97,7 @@ class CameraTest {
          gap = Shots.gap(gap, 30.0E6, step);
       }
 
-      assertEquals(50.0E6, gap, 1.0);
+      assertEquals(90.0E6, gap, 1.0, "one for every three frames");
       for (int i = 0; i < 120; i++) {
          gap = Shots.gap(gap, 10.0E6, step);
       }
