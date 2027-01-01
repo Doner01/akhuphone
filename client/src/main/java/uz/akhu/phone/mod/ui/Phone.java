@@ -2739,7 +2739,7 @@ public final class Phone {
 
          Ui.fill(g, Ui.tilt ? Ui.round(253.0, 68.0, 34.0, 104.0, 17.0) : Ui.round(218.0, 74.0, 104.0, 32.0, 16.0), Ui.RED);
          Ui.text(g, "● " + span(this.host.recorded()), 270.0, Ui.tilt ? 126.0 : 96.0, 2, 17.0, Color.WHITE, 1);
-         this.wake(100);
+         this.wake(250);
       }
 
       s = this.hot("shoot", 230.0, 832.0, 80.0, 80.0, films ? this::endVideo : this.tools::shutter);

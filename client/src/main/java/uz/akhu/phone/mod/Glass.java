@@ -60,6 +60,11 @@ final class Glass {
    private double rolled;
    private double roll;
    private boolean turned;
+   private Glass.Pose turnOf;
+   private double[] turn;
+   private double rollOf;
+   private double rollCos = 1.0;
+   private double rollSin;
    /** Draws what the camera sees, also where the game left it transparent. */
    private static final RenderPipeline VIEW = view(RenderPipelines.GUI_OPAQUE_TEXTURED_BACKGROUND);
    private final Film film;
@@ -353,30 +358,34 @@ final class Glass {
       int round = r > 0.0 ? 8 : 0;
       int middle = 14;
       int rows = middle + 2 * round;
-      float[] corners = new float[rows * columns * 16];
+      // Neighbours share their corners, so every point is worked out once.
+      float[] points = new float[(rows + 1) * (columns + 1) * 4];
       int at = 0;
+      for (int row = 0; row <= rows; row++) {
+         double py = line(row, round, middle, r, bh);
+         double in = inset(py, r, bh);
 
+         for (int c = 0; c <= columns; c++) {
+            double px = in + (double)c / columns * (bw - 2.0 * in);
+            double[] s = this.project(x + px, y + py, depth);
+            points[at++] = (float)s[0];
+            points[at++] = (float)s[1];
+            // On a phone that lies on its side the picture still stands upright.
+            points[at++] = (float)(u0 + (u1 - u0) * (this.turned ? py / bh : px / bw));
+            points[at++] = (float)(v0 + (v1 - v0) * (this.turned ? 1.0 - px / bw : py / bh));
+         }
+      }
+
+      float[] corners = new float[rows * columns * 16];
+      int line = (columns + 1) * 4;
+      at = 0;
       for (int row = 0; row < rows; row++) {
-         double y0 = line(row, round, middle, r, bh);
-         double y1 = line(row + 1, round, middle, r, bh);
-         double in0 = inset(y0, r, bh);
-         double in1 = inset(y1, r, bh);
-
          for (int c = 0; c < columns; c++) {
-            double a = (double)c / columns;
-            double b = (double)(c + 1) / columns;
-            double[][] four = new double[][]{
-               {in0 + a * (bw - 2.0 * in0), y0}, {in1 + a * (bw - 2.0 * in1), y1}, {in1 + b * (bw - 2.0 * in1), y1}, {in0 + b * (bw - 2.0 * in0), y0}
-            };
-
-            for (double[] p : four) {
-               double[] s = this.project(x + p[0], y + p[1], depth);
-               corners[at++] = (float)s[0];
-               corners[at++] = (float)s[1];
-               // On a phone that lies on its side the picture still stands upright.
-               corners[at++] = (float)(u0 + (u1 - u0) * (this.turned ? p[1] / bh : p[0] / bw));
-               corners[at++] = (float)(v0 + (v1 - v0) * (this.turned ? 1.0 - p[0] / bw : p[1] / bh));
-            }
+            int one = row * line + c * 4;
+            System.arraycopy(points, one, corners, at, 4);
+            System.arraycopy(points, one + line, corners, at + 4, 8);
+            System.arraycopy(points, one + 4, corners, at + 12, 4);
+            at += 16;
          }
       }
 
@@ -416,10 +425,18 @@ final class Glass {
          .addGuiElement(new Glass.Mesh(how, texture, corners, color, new ScreenRectangle(x, y, (int)Math.ceil(right) - x, (int)Math.ceil(bottom) - y)));
    }
 
+   /** The last three are for the depth. Kept until the phone moves, because a frame asks for it thousands of times. */
    private double[] turn() {
-      double a = Math.toRadians(this.now.turn);
-      double b = Math.toRadians(this.now.lean);
-      return new double[]{Math.cos(a), 0.0, Math.sin(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.cos(b), -Math.sin(b)};
+      if (this.now != this.turnOf) {
+         double a = Math.toRadians(this.now.turn);
+         double b = Math.toRadians(this.now.lean);
+         this.turnOf = this.now;
+         this.turn = new double[]{
+            Math.cos(a), 0.0, Math.sin(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.cos(b), -Math.sin(b), -Math.sin(a), Math.cos(a) * Math.sin(b), Math.cos(a) * Math.cos(b)
+         };
+      }
+
+      return this.turn;
    }
 
    private double far() {
@@ -430,15 +447,19 @@ final class Glass {
       double s = this.h * this.now.size / 1024.0;
       double flatX = (px - 302.0) * s;
       double flatY = (py - 512.0) * s;
-      double x = flatX * Math.cos(this.roll) - flatY * Math.sin(this.roll);
-      double y = flatX * Math.sin(this.roll) + flatY * Math.cos(this.roll);
+      if (this.roll != this.rollOf) {
+         this.rollOf = this.roll;
+         this.rollCos = Math.cos(this.roll);
+         this.rollSin = Math.sin(this.roll);
+      }
+
+      double x = flatX * this.rollCos - flatY * this.rollSin;
+      double y = flatX * this.rollSin + flatY * this.rollCos;
       double[] m = this.turn();
-      double a = Math.toRadians(this.now.turn);
-      double b = Math.toRadians(this.now.lean);
       double d = depth * s;
-      double sx = m[0] * x + m[1] * y - Math.sin(a) * d;
-      double sy = m[2] * x + m[3] * y + Math.cos(a) * Math.sin(b) * d;
-      double sz = m[4] * x + m[5] * y + Math.cos(a) * Math.cos(b) * d;
+      double sx = m[0] * x + m[1] * y + m[6] * d;
+      double sy = m[2] * x + m[3] * y + m[7] * d;
+      double sz = m[4] * x + m[5] * y + m[8] * d;
       double k = this.far() / (this.far() + sz);
       return new double[]{this.now.x * this.w + sx * k, this.now.y * this.h + sy * k};
    }

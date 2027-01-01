@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import de.keksuccino.rinku.Rinku;
 import de.keksuccino.rinku.RinkuBrowser;
+import de.keksuccino.rinku.RinkuSettings;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -13,11 +14,15 @@ import net.minecraft.client.input.KeyEvent;
 import org.cef.browser.CefBrowser;
 import org.cef.browser.CefFrame;
 import org.cef.handler.CefLifeSpanHandlerAdapter;
+import org.cef.handler.CefLoadHandlerAdapter;
 import uz.akhu.phone.mod.ui.WebPage;
 
 /** Chromium, as the mod Rinku brings it. Everything but the getters runs on the thread of the game. */
 final class RinkuWeb implements Web {
    private static final long KEEP = 60000L;
+   /** The Chromium of Rinku 3.0.7. */
+   private static final String CHROME = "158";
+   private static final String AGENT = "Mozilla/5.0 (%s) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36";
    private final Minecraft game;
    /** Where the player left off, by the address of the app. */
    private final Map<String, String> last = new HashMap<>();
@@ -34,6 +39,19 @@ final class RinkuWeb implements Web {
 
    RinkuWeb(Minecraft game) {
       this.game = game;
+      // Before Rinku starts Chromium. As "Rinku/2" it is an unknown browser, and Instagram sends it pages with half of the styles.
+      RinkuSettings settings = Rinku.getSettings();
+      String agent = settings.getUserAgent();
+      if (agent == null || agent.isBlank() || agent.matches("Mozilla/5\\.0 \\([^)]*\\) AppleWebKit/537\\.36 \\(KHTML, like Gecko\\) Chrome/\\d+\\.0\\.0\\.0 Safari/537\\.36")) {
+         settings.setUserAgent(AGENT.formatted(system(System.getProperty("os.name")), CHROME));
+      }
+
+      // Rinku lets every page read every other one. Here players are logged in, so a page must not read the Instagram of a player.
+      settings.setDisableWebSecurity(false);
+   }
+
+   private static String system(String os) {
+      return os.startsWith("Windows") ? "Windows NT 10.0; Win64; x64" : (os.startsWith("Mac") ? "Macintosh; Intel Mac OS X 10_15_7" : "X11; Linux x86_64");
    }
 
    @Override
@@ -79,6 +97,17 @@ final class RinkuWeb implements Web {
                   }
                });
                return from == RinkuWeb.this.browser;
+            }
+         });
+         // A phone has no scroll bars.
+         Rinku.getClient().addLoadHandler(new CefLoadHandlerAdapter() {
+            @Override
+            public void onLoadEnd(CefBrowser from, CefFrame frame, int status) {
+               if (from == RinkuWeb.this.browser && frame.isMain()) {
+                  frame.executeJavaScript(
+                     "{const s=new CSSStyleSheet();s.replaceSync('::-webkit-scrollbar{display:none}');document.adoptedStyleSheets.push(s)}", "", 0
+                  );
+               }
             }
          });
       }

@@ -262,12 +262,9 @@ final class Shots {
          return;
       }
 
-      int width = texture.getWidth(0);
-      int height = texture.getHeight(0);
-      int across = this.wide ? H : W;
-      int down = this.wide ? W : H;
-      int w = Math.max(1, Math.min(width, height * across / down));
-      int h = Math.max(1, Math.min(height, width * down / across));
+      // All of it, and Glass shows the middle: with OpenGL the game copies a part from a corner other than 0, 0 wrongly.
+      int w = texture.getWidth(0);
+      int h = texture.getHeight(0);
       if (this.seen != null && (this.seen.getWidth(0) != w || this.seen.getHeight(0) != h)) {
          this.retire();
       }
@@ -277,7 +274,7 @@ final class Shots {
          this.seenView = RenderSystem.getDevice().createTextureView(this.seen);
       }
 
-      RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(texture, this.seen, 0, 0, 0, (width - w) / 2, (height - h) / 2, w, h);
+      RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(texture, this.seen, 0, 0, 0, 0, 0, w, h);
       this.sees = true;
    }
 
