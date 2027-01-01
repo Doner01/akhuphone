@@ -133,6 +133,24 @@ public interface Host {
 
    void stopPlaying();
 
+   /** Empty without the mods for it, and while they are installed gets with the percent, restart, offline, old or loader. With them wait, loads, on, or failed. */
+   default String webState() {
+      return "";
+   }
+
+   default String webAddress() {
+      return "";
+   }
+
+   /** open, load, back, reload, close or install. */
+   default void web(String what, String url) {
+   }
+
+   /** Whether its pictures come from the camera layer, sharper than the phone draws. */
+   default boolean sharp() {
+      return false;
+   }
+
    /** What is playing now, or an empty text. */
    String playing();
 
@@ -178,6 +196,13 @@ public interface Host {
 
    /** Plays a ringing tone once. */
    default void tone(String id) { }
+
+   /** The time of the world in ticks, what the sky does (clear, cloud, rain, snow, storm, or none in the Nether and the End), and the name of the biome. */
+   record Sky(long time, String sky, String place) {
+   }
+
+   /** Null while there is no world. */
+   default Sky sky() { return null; }
 
    default MapView map() { return MapView.EMPTY; }
 

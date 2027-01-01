@@ -84,7 +84,7 @@ final class Webcam {
          super("AkhuPhone webcam");
          this.running = true;
          this.setDaemon(true);
-         this.setPriority(1);
+         this.setPriority(4);
       }
 
       @Override
@@ -127,7 +127,7 @@ final class Webcam {
 
          while (this.running) {
             long now = System.currentTimeMillis();
-            boolean want = now - sent >= 15L;
+            boolean want = now - sent >= 12L;
             Webcam.Frame frame = camera.next(want);
             if (frame != null && want) {
                sent = now;

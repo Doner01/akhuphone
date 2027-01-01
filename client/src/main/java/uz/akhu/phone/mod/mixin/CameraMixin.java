@@ -12,7 +12,7 @@ import uz.akhu.phone.mod.Selfie;
 abstract class CameraMixin {
    @ModifyVariable(
       method = {"getMaxZoom"},
-      at = {@At("HEAD")},
+      at = @At("HEAD"),
       argsOnly = true
    )
    private float akhuphone$near(float far) {

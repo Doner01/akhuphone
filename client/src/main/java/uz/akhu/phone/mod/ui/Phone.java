@@ -112,7 +112,7 @@ public final class Phone {
    /** The pages with a light background, which dark mode turns dark. The others are dark anyway. */
    private static final java.util.Set<String> PAPERS = java.util.Set.of(
       "leaders", "chess", "profile", "messages", "thread", "people", "gallery", "settings", "calls", "notes", "note", "newgroup", "group", "addto",
-      "search", "forward", "map", "news", "newspost", "report", "reportview", "reports", "reportopen", "ringtone"
+      "search", "forward", "map", "news", "newspost", "report", "reportview", "reports", "reportopen", "ringtone", "web"
    );
    /** The pages with a field to search in below the title. */
    private static final java.util.Set<String> LISTS = java.util.Set.of("people", "search", "forward", "newgroup");
@@ -133,6 +133,8 @@ public final class Phone {
    private final MapPage map = new MapPage(this);
    private final Board board = new Board(this);
    private final Tones tones = new Tones(this);
+   private final WebPage web = new WebPage(this);
+   private final Weather weather = new Weather(this);
    /** Whether the mouse holds the map. */
    private boolean onMap;
    /** Whether the mouse has moved since then, so that it was no click. */
@@ -332,7 +334,29 @@ public final class Phone {
    }
 
    public boolean typing() {
-      return this.focus && List.of("thread", "people", "note", "newgroup", "search", "forward", "newspost", "report").contains(this.view());
+      return this.focus && List.of("thread", "people", "note", "newgroup", "search", "forward", "newspost", "report", "web").contains(this.view());
+   }
+
+   void focus(boolean yes) {
+      this.focus = yes;
+   }
+
+   /** Whether the browser is on the screen. */
+   public boolean surfing() {
+      return !this.away && this.view().equals("web");
+   }
+
+   /** Whether the keyboard and the mouse belong to the page in the browser. */
+   public boolean surfs() {
+      return this.surfing() && !this.focus && this.web.ready();
+   }
+
+   /** Lets a picture of the graphics card show through the screen. */
+   void hole(Graphics2D g, Phone.Video v) {
+      this.videos.add(v);
+      g.setComposite(AlphaComposite.Clear);
+      g.fill(new Rectangle(v.x(), v.y(), v.w(), v.h()));
+      g.setComposite(AlphaComposite.SrcOver);
    }
 
    /** The calculator takes digits from the keyboard, but unlike a text it leaves the other keys alone. */
@@ -376,6 +400,10 @@ public final class Phone {
    public void press(int x, int y) {
       this.hover(x, y);
       this.down = this.over;
+      if (this.view().equals("web") && !this.down.equals("field")) {
+         this.focus = false;
+      }
+
       this.pressX = x;
       this.pressY = this.dragY = y;
       this.dragging = false;
@@ -514,6 +542,8 @@ public final class Phone {
             case ENTER:
                if (this.page.name.equals("thread")) {
                   this.send();
+               } else if (this.page.name.equals("web")) {
+                  this.web.go();
                } else if (this.rows() && letters(f.s) < this.room()) {
                   f.s.insert(f.caret, '\n');
                   f.caret++;
@@ -569,6 +599,12 @@ public final class Phone {
       boolean ring = c != null && c.state().equals("ringing");
       if (this.apps.rings(clock.getAsLong())) {
          this.news = new String[]{"@clock", Words.of("Timer"), Words.of("Time is up")};
+         this.newsAt = clock.getAsLong();
+         this.host.sound("message");
+      }
+
+      if (this.weather.warns()) {
+         this.news = new String[]{"@weather", Words.of("Night soon"), Words.of("One minute of daylight left")};
          this.newsAt = clock.getAsLong();
          this.host.sound("message");
       }
@@ -665,6 +701,7 @@ public final class Phone {
    private static String opens(String banner) {
       return switch (banner) {
          case "@clock" -> "clock";
+         case "@weather" -> "weather";
          case "@update" -> "settings";
          case "@news", "@reports" -> banner.substring(1);
          default -> null;
@@ -718,7 +755,9 @@ public final class Phone {
       this.tools.stop();
       this.host.recordDrop();
       this.host.stopPlaying();
-      if (this.page.name.equals("camera")) {
+      if (this.page.name.equals("web")) {
+         this.host.web("close", "");
+      } else if (this.page.name.equals("camera")) {
          this.filming(false);
       }
    }
@@ -737,6 +776,7 @@ public final class Phone {
          case "newgroup" -> this.groups.reset();
          case "group" -> this.host.loadGroup(this.page.arg);
          case "map" -> this.map.enter();
+         case "web" -> this.web.enter();
          case "news", "reports", "reportopen" -> this.board.enter(this.page.name);
          default -> {
          }
@@ -1055,6 +1095,12 @@ public final class Phone {
          case "map":
             this.map.draw(g);
             break;
+         case "web":
+            this.web.draw(g);
+            break;
+         case "weather":
+            this.weather.draw(g);
+            break;
          case "news", "newspost", "report", "reportview", "reports", "reportopen":
             this.board.draw(g, var3);
             break;
@@ -1196,6 +1242,8 @@ public final class Phone {
          case "tocam" -> "Camera";
          case "reports" -> "Reports";
          case "more" -> "More";
+         case "webback" -> "Back";
+         case "reload" -> "Load again";
          case "noreply" -> "Cancel";
          case "smile" -> "Smiles";
          case "pic" -> "Send a photo";
@@ -1311,7 +1359,7 @@ public final class Phone {
       g.drawImage(this.wall, 0, 0, 540, 960, null);
    }
 
-   private void glass(Graphics2D g, Shape s, Color tint) {
+   void glass(Graphics2D g, Shape s, Color tint) {
       Ui.under(g, s, 3.5);
       g.setPaint(new TexturePaint(this.soft, new Rectangle(540, 960)));
       g.fill(s);
@@ -1436,6 +1484,9 @@ public final class Phone {
       this.app(g, "map", "Map", 3, 530.0, 0x5CCB7A, 0x23895A, 0, () -> this.go("map", "", "zoom"));
       this.app(g, "news", "News", 0, 657.0, 0xFF8A65, 0xDE4A32, this.board.unread(), () -> this.go("news", "", "zoom"));
       this.app(g, "flag", "Report", 1, 657.0, 0x62B5F7, 0x2766C8, 0, () -> this.go("report", "", "zoom"));
+      this.app(g, "globe", "Browser", 2, 657.0, 0x55C4E8, 0x1E6FB0, 0, () -> this.go("web", WebPage.START, "zoom"));
+      this.app(g, "insta", "Instagram", 3, 657.0, 0xA13BC9, 0xF58529, 0, () -> this.go("web", WebPage.INSTAGRAM, "zoom"));
+      this.weather.strip(g);
       this.glass(g, Ui.round(17.0, 809.0, 506.0, 125.0, 36.0), new Color(255, 255, 255, 84));
       this.app(g, "phone", "", 0, 871.0, green, low, 0, () -> this.go("calls", "", "zoom"));
       this.app(g, "gear", "", 1, 871.0, 8290700, 5658979, 0, () -> this.go("settings", "", "zoom"));
@@ -2775,8 +2826,18 @@ public final class Phone {
             g.rotate(Math.PI / 2.0, 270.0, 480.0);
          }
 
-         g.drawImage(p, (int)(270.0 - w / 2.0), (int)(480.0 - h / 2.0), (int)w, (int)h, null);
-         g.setTransform(old);
+         if (plays && this.host.sharp()) {
+            int x = (int)(270.0 - w / 2.0);
+            int y = (int)(480.0 - h / 2.0);
+            g.setComposite(AlphaComposite.Clear);
+            g.fill(new Rectangle(x, y, (int)w, (int)h));
+            g.setComposite(AlphaComposite.SrcOver);
+            g.setTransform(old);
+            this.videos.add(Ui.tilt ? new Phone.Video(true, (int)(270.0 - h / 2.0), (int)(480.0 - w / 2.0), (int)h, (int)w, 0) : new Phone.Video(true, x, y, (int)w, (int)h, 0));
+         } else {
+            g.drawImage(p, (int)(270.0 - w / 2.0), (int)(480.0 - h / 2.0), (int)w, (int)h, null);
+            g.setTransform(old);
+         }
       } else {
          Ui.text(g, Words.of("Loading…"), 270.0, 500.0, 0, 22.0, Color.WHITE, 1);
       }
@@ -3133,6 +3194,10 @@ public final class Phone {
    record Page(String name, String arg) {
    }
 
-   public record Video(boolean own, int x, int y, int w, int h, int r) {
+   /** A picture that the graphics card draws: a camera, or with web the browser. */
+   public record Video(boolean own, boolean web, int x, int y, int w, int h, int r) {
+      public Video(boolean own, int x, int y, int w, int h, int r) {
+         this(own, false, x, y, w, h, r);
+      }
    }
 }

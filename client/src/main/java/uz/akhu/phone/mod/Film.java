@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import uz.akhu.phone.mod.ui.Host;
 
@@ -29,6 +30,7 @@ final class Film {
    private volatile BufferedImage other;
    private volatile Consumer<BufferedImage> ownScreen = image -> {};
    private volatile Consumer<BufferedImage> recorder = image -> {};
+   private volatile BooleanSupplier recording = () -> false;
    private volatile Consumer<BufferedImage> otherScreen = image -> {};
    private volatile Host.Cam cam = Host.Cam.OFF;
    private boolean live;
@@ -68,8 +70,24 @@ final class Film {
       this.otherScreen = other;
    }
 
-   void recorder(Consumer<BufferedImage> recorder) {
+   void recorder(Consumer<BufferedImage> recorder, BooleanSupplier recording) {
       this.recorder = recorder;
+      this.recording = recording;
+   }
+
+   /** Whether the picture on the phone is just what the game draws, so that it can stay on the graphics card. */
+   boolean plain() {
+      return this.filter.equals("none");
+   }
+
+   /** Whether somebody needs the pictures besides the screen of the phone. */
+   boolean reads() {
+      return !this.plain() || this.live() || this.recording.getAsBoolean();
+   }
+
+   /** A call cannot send more, and the phone on the screen is not bigger either. Only a recording needs all of it. */
+   boolean small() {
+      return this.live() || !this.recording.getAsBoolean();
    }
 
    synchronized void cam(Host.Cam to) {
@@ -99,6 +117,19 @@ final class Film {
          this.newest.set(null);
          this.other = null;
       }
+   }
+
+   /** A picture of a saved video, in the place of the camera. The camera itself goes first. */
+   void show(BufferedImage image) {
+      synchronized (this) {
+         if (this.cam != Host.Cam.OFF) {
+            return;
+         }
+
+         this.own = image;
+      }
+
+      this.ownScreen.accept(image);
    }
 
    void filter(String name) {
@@ -170,7 +201,7 @@ final class Film {
          boolean wide = image.getWidth() > image.getHeight();
          int across = wide ? width * 16 / 9 : width;
          int down = wide ? width : width * 16 / 9;
-         BufferedImage fit = across == image.getWidth() ? image : Pictures.scale(image, across, down);
+         BufferedImage fit = across == image.getWidth() ? image : Pictures.scale(Pictures.halve(image, width), across, down);
          data = Pictures.jpeg(fit, how);
          if (data.length > BIGGEST) {
             // A sudden view full of details: a rougher picture is better than a missing one.

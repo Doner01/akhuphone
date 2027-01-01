@@ -4,7 +4,9 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice.MappedView;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -13,16 +15,19 @@ import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.render.TextureSetup;
 import uz.akhu.phone.mod.ui.Host;
 
 final class Shots {
-   static final int W = 540;
-   static final int H = 960;
+   /** The sharpest picture. The window of the game sets the real limit: nothing is made bigger than it was. */
+   static final int W = 1080;
+   static final int H = 1920;
+   /** What a call can send, and the smallest picture. */
+   static final int SMALL_W = 540;
+   static final int SMALL_H = 960;
    /** True while the game draws one more picture just for the phone. */
    static boolean extra;
    /** True while that picture looks at the player. */
@@ -31,8 +36,7 @@ final class Shots {
    /** How far the selfie camera could go from the player last time. A wall behind it makes this short. */
    static float near = Selfie.FAR;
    private final Minecraft game;
-   private final BiConsumer<Host.Cam, BufferedImage> film;
-   private final BooleanSupplier live;
+   private final Film film;
    private final ExecutorService thread = Executors.newSingleThreadExecutor(r -> {
       Thread t = new Thread(r, "AkhuPhone camera");
       t.setDaemon(true);
@@ -41,7 +45,7 @@ final class Shots {
    });
    private volatile Host.Cam cam = Host.Cam.OFF;
    private Consumer<BufferedImage> photo;
-   private static final int BUFFERS = 3;
+   private static final int BUFFERS = 5;
    private final GpuBuffer[] buffers = new GpuBuffer[BUFFERS];
    private final boolean[] used = new boolean[BUFFERS];
    private volatile double zoom = 1.0;
@@ -52,15 +56,47 @@ final class Shots {
    private int count;
    private long cost;
    private long lastDraw;
+   /** What the camera sees now. It never leaves the graphics card, so the phone shows it in the same frame. */
+   private GpuTexture seen;
+   private GpuTextureView seenView;
+   private boolean sees;
+   /** Of the frame before. The game may still draw it, so it is closed one frame later. */
+   private GpuTexture old;
+   private GpuTextureView oldView;
+   private long frameAt;
+   private double frame = 16_666_667.0;
+   /** How long the extra picture waits, so that the game itself stays smooth. */
+   private double gap;
 
-   Shots(Minecraft game, BiConsumer<Host.Cam, BufferedImage> film, BooleanSupplier live) {
+   Shots(Minecraft game, Film film) {
       this.game = game;
       this.film = film;
-      this.live = live;
    }
 
    void cam(Host.Cam to) {
+      this.sees &= this.cam == to;
       this.cam = to;
+   }
+
+   /** The picture of this moment, upside down as the game draws it, or null when there is none. */
+   record Seen(TextureSetup texture, double shape, double zoom) {
+   }
+
+   Seen seen() {
+      return !this.sees || !this.film.plain() ? null : new Seen(
+         TextureSetup.singleTexture(this.seenView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)),
+         (double)this.seen.getWidth(0) / this.seen.getHeight(0),
+         Math.max(1.0, this.zoom)
+      );
+   }
+
+   /** An extra picture costs as much as a frame of the game. Below 50 frames a second there are fewer of them, down to 20. */
+   static double gap(double gap, double frame, double step) {
+      if (frame > 20_000_000.0) {
+         return Math.min(Math.max(gap, step) * 1.1, 50_000_000.0);
+      }
+
+      return frame < 17_500_000.0 ? Math.max(step, gap * 0.98) : Math.max(step, gap);
    }
 
    /** The angle of the extra picture. Half the zoom shows twice as much. */
@@ -109,6 +145,8 @@ final class Shots {
          return false;
       } else if (!this.filming()) {
          this.photo = null;
+         this.sees = false;
+         this.retire();
          this.free();
          return false;
       } else {
@@ -126,7 +164,27 @@ final class Shots {
       return -1;
    }
 
+   private void retire() {
+      if (this.old == null && this.seen != null) {
+         this.old = this.seen;
+         this.oldView = this.seenView;
+         this.seen = null;
+         this.seenView = null;
+      }
+   }
+
    void before(DeltaTracker time) {
+      if (this.old != null) {
+         this.oldView.close();
+         this.old.close();
+         this.old = null;
+         this.oldView = null;
+      }
+
+      long now = System.nanoTime();
+      this.frame += (Math.min(now - this.frameAt, 200_000_000L) - this.frame) * 0.1;
+      this.frameAt = now;
+      this.gap = this.needsExtra() ? gap(this.gap, this.frame, this.step) : 0.0;
       if (this.needsExtra() && this.due() && this.game.level != null && this.game.player != null && this.game.isGameLoadFinished()) {
          long start = System.nanoTime();
          extra = true;
@@ -147,17 +205,32 @@ final class Shots {
 
          this.lastDraw = System.nanoTime() - start;
          this.cost = this.cost + this.lastDraw;
-         this.next = Math.max(this.next, start + this.lastDraw * 3L);
+         this.next = Math.max(this.next, start + this.lastDraw * 2L);
       }
    }
 
    void frame(RenderTarget screen) {
-      if (this.needsExtra() == extra && this.due()) {
+      if (this.needsExtra() != extra) {
+         return;
+      }
+
+      if (this.filming() && !this.broken) {
+         try {
+            this.show(screen);
+         } catch (RuntimeException e) {
+            this.broken = true;
+            AkhuPhoneMod.LOG.warn("The phone camera does not work here", e);
+         }
+      }
+
+      if (this.due()) {
          long start = System.nanoTime();
          // keep the average rate even when game frames do not line up with camera frames
-         // An extra picture costs as much as a frame of the game, so 30 a second are enough.
-         // A call sends no more than that either.
-         this.next = Math.max(this.next + (extra || this.live.getAsBoolean() ? Math.max(this.step, 33_333_333L) : this.step), start);
+         // A call sends 30 a second, so more would be for nothing.
+         this.next = Math.max(this.next + (this.film.live() ? Math.max(this.step, 33_333_333L) : Math.max(this.step, (long)this.gap)), start);
+         if (this.photo == null && !this.film.reads()) {
+            return;
+         }
 
          try {
             this.copy(screen);
@@ -181,6 +254,31 @@ final class Shots {
       } catch (InterruptedException var2) {
          Thread.currentThread().interrupt();
       }
+   }
+
+   private void show(RenderTarget screen) {
+      GpuTexture texture = screen.getColorTexture();
+      if (texture == null) {
+         return;
+      }
+
+      int width = texture.getWidth(0);
+      int height = texture.getHeight(0);
+      int across = this.wide ? H : W;
+      int down = this.wide ? W : H;
+      int w = Math.max(1, Math.min(width, height * across / down));
+      int h = Math.max(1, Math.min(height, width * down / across));
+      if (this.seen != null && (this.seen.getWidth(0) != w || this.seen.getHeight(0) != h)) {
+         this.retire();
+      }
+
+      if (this.seen == null) {
+         this.seen = RenderSystem.getDevice().createTexture(() -> "AkhuPhone view", 5, texture.getFormat(), w, h, 1, 1);
+         this.seenView = RenderSystem.getDevice().createTextureView(this.seen);
+      }
+
+      RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(texture, this.seen, 0, 0, 0, (width - w) / 2, (height - h) / 2, w, h);
+      this.sees = true;
    }
 
    private void copy(RenderTarget screen) {
@@ -247,7 +345,7 @@ final class Shots {
          this.thread.execute(() -> {
             BufferedImage image;
             try {
-               image = one != null ? photo(view.data(), w, h) : (w > h ? shrink(view.data(), w, h, H, W) : shrink(view.data(), w, h, W, H));
+               image = one != null ? photo(view.data(), w, h) : picture(view.data(), w, h, this.film.small());
             } finally {
                this.game.execute(() -> {
                   view.close();
@@ -259,7 +357,7 @@ final class Shots {
                if (one != null) {
                   one.accept(image);
                } else {
-                  this.film.accept(by, image);
+                  this.film.picture(by, image);
                }
             }
          });
@@ -268,8 +366,19 @@ final class Shots {
       }
    }
 
-   /** A photo: every pixel of the game, made bigger or smaller smoothly. */
-   static BufferedImage photo(ByteBuffer data, int w, int h) {
+   /** A picture of the camera: as sharp as the game itself, up to 1080 x 1920. */
+   static BufferedImage picture(ByteBuffer data, int w, int h, boolean small) {
+      int side = Math.min(w, h);
+      if (!small && side >= SMALL_W && side <= W) {
+         return whole(data, w, h);
+      }
+
+      int toW = small || side < SMALL_W ? SMALL_W : W;
+      int toH = toW * 16 / 9;
+      return w > h ? shrink(data, w, h, toH, toW) : shrink(data, w, h, toW, toH);
+   }
+
+   private static BufferedImage whole(ByteBuffer data, int w, int h) {
       BufferedImage whole = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
       int[] out = Pictures.pixels(whole);
       IntBuffer from = data.duplicate().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
@@ -282,12 +391,13 @@ final class Shots {
          }
       }
 
-      // Twice as big or more is halved first, so that no pixel gets lost.
-      while (Math.min(whole.getWidth(), whole.getHeight()) >= 1800) {
-         whole = Pictures.scale(whole, whole.getWidth() / 2, whole.getHeight() / 2);
-      }
+      return whole;
+   }
 
-      return w > h ? Pictures.scale(whole, 1600, 900) : Pictures.scale(whole, 900, 1600);
+   /** A photo: every pixel of the game, made bigger or smaller smoothly. */
+   static BufferedImage photo(ByteBuffer data, int w, int h) {
+      BufferedImage whole = Pictures.halve(whole(data, w, h), W);
+      return w > h ? Pictures.scale(whole, H, W) : Pictures.scale(whole, W, H);
    }
 
    /** A picture of the camera. Every pixel of the game counts for as much as it covers, so fine patterns do not flicker. */

@@ -17,7 +17,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 final class Pictures {
-   private static final int BIGGEST_SIDE = 1600;
+   private static final int BIGGEST_SIDE = 1920;
 
    private Pictures() {
    }
@@ -39,11 +39,21 @@ final class Pictures {
          }
       }
 
-      return scale(box, toW, toH);
+      // A picture smaller than that stays as it is: making it bigger shows nothing new.
+      return w <= toW && h <= toH ? box : scale(halve(box, Shots.W), toW, toH);
    }
 
    static int[] pixels(BufferedImage image) {
       return ((DataBufferInt)image.getRaster().getDataBuffer()).getData();
+   }
+
+   /** Twice as big or more is halved first, so that no pixel gets lost. */
+   static BufferedImage halve(BufferedImage image, int side) {
+      while (Math.min(image.getWidth(), image.getHeight()) >= side * 2) {
+         image = scale(image, image.getWidth() / 2, image.getHeight() / 2);
+      }
+
+      return image;
    }
 
    static BufferedImage scale(BufferedImage from, int w, int h) {
@@ -56,6 +66,10 @@ final class Pictures {
    }
 
    static byte[] jpeg(BufferedImage image, float quality) throws IOException {
+      return jpeg(image, quality, true);
+   }
+
+   static byte[] jpeg(BufferedImage image, float quality, boolean small) throws IOException {
       ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
       ByteArrayOutputStream out = new ByteArrayOutputStream(32768);
 
@@ -64,8 +78,8 @@ final class Pictures {
          how.setCompressionMode(2);
          how.setCompressionQuality(quality);
          if (how instanceof JPEGImageWriteParam jpeg) {
-            // The same picture in fewer bytes, and every reader understands it.
-            jpeg.setOptimizeHuffmanTables(true);
+            // The same picture in fewer bytes, and every reader understands it. It only takes longer.
+            jpeg.setOptimizeHuffmanTables(small);
          }
 
          writer.setOutput(stream);

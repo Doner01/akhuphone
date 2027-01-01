@@ -47,11 +47,14 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload.Type;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
@@ -78,9 +81,13 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private KeyMapping side;
    private Webcam webcam;
    private Shots shots;
+   /** What the phone shows about the weather, looked up once a tick. */
+   private volatile Host.Sky sky;
    private Voice voice;
    private Film film;
    private Glass glass;
+   /** Null without the mod Rinku. */
+   private Web web;
    private App app;
    private SurfaceSurvey surface;
    private boolean micAllowed;
@@ -94,6 +101,8 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private boolean keyMade;
    /** A new version that waits for the game to close. */
    private volatile Path fresh;
+   /** How far the mods of the browser are, as in Host.webState. */
+   private volatile String install = "";
 
    /** The file of this mod, or null when it does not run from one. */
    private Path jar() {
@@ -106,6 +115,14 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
 
    private static String version(String mod) {
       return FabricLoader.getInstance().getModContainer(mod).map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("0");
+   }
+
+   private static boolean fits(String mod, String needs) {
+      try {
+         return net.fabricmc.loader.api.metadata.version.VersionPredicate.parse(needs).test(net.fabricmc.loader.api.Version.parse(version(mod)));
+      } catch (net.fabricmc.loader.api.VersionParsingException e) {
+         return false;
+      }
    }
 
    @Override
@@ -126,13 +143,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
 
       Thread.ofPlatform().daemon().name("AkhuPhone update").start(() -> {
          try {
-            Path found = new Updater(Updater.NEWEST, Updater.FILES, this.folder.resolve("update"), this.version(), needs -> {
-               try {
-                  return net.fabricmc.loader.api.metadata.version.VersionPredicate.parse(needs).test(net.fabricmc.loader.api.Version.parse(version("minecraft")));
-               } catch (net.fabricmc.loader.api.VersionParsingException e) {
-                  return false;
-               }
-            }).get();
+            Path found = new Updater(Updater.NEWEST, Updater.FILES, this.folder.resolve("update"), this.version(), needs -> fits("minecraft", needs)).get();
             if (found != null) {
                this.fresh = found;
                this.app.input(phone -> phone.updated(found.getFileName().toString().replaceAll("^AkhuPhone-mod-|\\.jar$", "")));
@@ -151,8 +162,16 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       this.surface = new SurfaceSurvey(this.folder);
       URI relay = this.settings();
       this.film = new Film(data -> this.send(Bytes.VIDEO, data));
-      this.glass = new Glass(this.film);
-      this.shots = new Shots(this.game, this.film::picture, this.film::live);
+      if (FabricLoader.getInstance().isModLoaded("rinku")) {
+         try {
+            this.web = new RinkuWeb(this.game);
+         } catch (LinkageError e) {
+            LOG.warn("This version of Rinku does not work with the phone", e);
+         }
+      }
+
+      this.glass = new Glass(this.film, () -> this.web == null ? null : this.web.view(), () -> this.shots.seen());
+      this.shots = new Shots(this.game, this.film);
       this.webcam = new Webcam(
          () -> SdlCamera.open(this.cameraName), this.game, image -> this.film.picture(Host.Cam.WEBCAM, image), text -> this.app.webcamGone(text)
       );
@@ -237,7 +256,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
                         && !(on.getFocused() instanceof EditBox)
                         && this.game.gui.screen() == on
                         && (on instanceof TitleScreen || on instanceof PauseScreen || on instanceof JoinMultiplayerScreen)) {
-                        this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, this.side, on));
+                        this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.web, this.key, this.side, on));
                      }
                   }
                )
@@ -266,7 +285,12 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    }
 
    private void tick() {
+      if (this.web != null) {
+         this.web.tick(this.app.surfing());
+      }
+
       this.surface.tick(this.game);
+      this.sky = this.lookUp();
       if (!this.listening && this.game.getSoundManager() != null) {
          this.listening = true;
          this.game.getSoundManager().addListener(this::heard);
@@ -316,7 +340,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    public void open() {
       this.game.execute(() -> {
          if (this.game.gui.screen() == null) {
-            this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.key, this.side, null));
+            this.game.gui.setScreen(new PhoneScreen(this.app, this.glass, this.web, this.key, this.side, null));
          }
       });
    }
@@ -332,6 +356,35 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    }
 
    @Override
+   public Host.Sky sky() {
+      return this.sky;
+   }
+
+   private Host.Sky lookUp() {
+      ClientLevel level = this.game.level;
+      if (level == null || this.game.player == null) {
+         return null;
+      }
+
+      BlockPos at = this.game.player.blockPosition();
+      String sky = "clear";
+      if (!level.canHaveWeather()) {
+         sky = "none";
+      } else if (level.isThundering()) {
+         sky = "storm";
+      } else if (level.isRaining()) {
+         sky = switch (level.getPrecipitationAt(at)) {
+            case RAIN -> "rain";
+            case SNOW -> "snow";
+            case NONE -> "cloud";
+         };
+      }
+
+      String place = level.getBiome(at).unwrapKey().map(key -> Component.translatable(key.identifier().toLanguageKey("biome")).getString()).orElse("");
+      return new Host.Sky(level.getOverworldClockTime(), sky, place);
+   }
+
+   @Override
    public Host.MapView map() {
       return this.surface.view();
    }
@@ -339,6 +392,72 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    @Override
    public BufferedImage terrain(int x, int z, int step, int w, int h) {
       return this.surface.terrain(x, z, step, w, h);
+   }
+
+   @Override
+   public String webState() {
+      return this.web == null ? this.install : this.web.state();
+   }
+
+   @Override
+   public String webAddress() {
+      return this.web == null ? "" : this.web.address();
+   }
+
+   @Override
+   public void web(String what, String url) {
+      if (what.equals("install")) {
+         this.installBrowser();
+      } else if (this.web != null) {
+         this.game.execute(() -> {
+            switch (what) {
+               case "open" -> this.web.open(url);
+               case "load" -> this.web.load(url);
+               case "back" -> this.web.back();
+               case "reload" -> this.web.reload();
+               default -> this.web.close();
+            }
+         });
+      }
+   }
+
+   /** Fabric API comes first, because Rinku does not start without it. */
+   private void installBrowser() {
+      Path jar = this.jar();
+      if (jar == null || this.install.startsWith("gets") || this.install.equals("restart")) {
+         return;
+      }
+
+      if (!fits("fabricloader", ">=0.19.5")) {
+         // The phone works with an older one, but with Rinku the game would not start.
+         this.install = "loader";
+         return;
+      }
+
+      boolean fabric = FabricLoader.getInstance().isModLoaded("fabric-api");
+      if (fabric && !fits("fabric-api", ">=0.160.7")) {
+         // With an older one Rinku would keep the game from starting, and two of them do not work either.
+         this.install = "old";
+         return;
+      }
+
+      this.install = "gets 0";
+      Thread.ofPlatform().daemon().name("AkhuPhone browser mods").start(() -> {
+         try {
+            BrowserEngine.Engine engine = BrowserEngine.here();
+            if (engine != null) {
+               BrowserEngine.get(FabricLoader.getInstance().getGameDir(), engine, percent -> this.install = "gets " + percent);
+            }
+
+            BrowserMods.get(jar.getParent(), fabric ? List.of(BrowserMods.RINKU) : List.of(BrowserMods.FABRIC, BrowserMods.RINKU));
+            this.install = "restart";
+         } catch (IOException | RuntimeException e) {
+            LOG.warn("The mods of the browser could not be installed", e);
+            this.install = "offline";
+         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+      });
    }
 
    @Override
@@ -625,6 +744,10 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
 
    public static void beforeFrame(DeltaTracker time) {
       if (mod != null && mod.shots != null) {
+         if (mod.game.gui.screen() instanceof PhoneScreen phone) {
+            phone.look();
+         }
+
          mod.shots.before(time);
       }
    }

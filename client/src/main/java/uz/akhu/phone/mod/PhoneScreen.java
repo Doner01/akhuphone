@@ -16,6 +16,7 @@ import org.lwjgl.sdl.SDLKeyboard;
 import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.system.MemoryStack;
 import uz.akhu.phone.mod.ui.Phone;
+import uz.akhu.phone.mod.ui.WebPage;
 
 final class PhoneScreen extends Screen {
    private static final int SCAN_R = 21;
@@ -53,12 +54,13 @@ final class PhoneScreen extends Screen {
    private boolean writing;
    private long window;
 
-   PhoneScreen(App var1, Glass var2, KeyMapping var3, KeyMapping side, Screen var4) {
+   PhoneScreen(App var1, Glass var2, Web web, KeyMapping var3, KeyMapping side, Screen var4) {
       super(Component.literal("Phone"));
       this.app = var1;
       this.glass = var2;
       this.key = var3;
       this.side = side;
+      this.web = web;
       this.parent = var4;
    }
 
@@ -66,12 +68,21 @@ final class PhoneScreen extends Screen {
       return (this.walkLocked || this.rightHeld) && this.game.player != null;
    }
 
+   /** The browser, or null without the mod for it. */
+   private final Web web;
+   /** The button that was pressed on the page in the browser, or -1. */
+   private int onPage = -1;
+
+   private boolean surfs() {
+      return this.web != null && !this.walking() && this.app.surfs();
+   }
+
    private long typedAt;
    /** The key of the phone, as long as the press that opened the phone or took a call goes on. */
    private int held = -1;
 
    private boolean typing() {
-      return !this.walking() && this.app.typing();
+      return !this.walking() && this.app.typing() || this.surfs();
    }
 
    public void added() {
@@ -117,9 +128,6 @@ final class PhoneScreen extends Screen {
       }
 
       this.sync();
-      if (this.looking) {
-         this.look();
-      }
    }
 
    private void sync() {
@@ -184,8 +192,9 @@ final class PhoneScreen extends Screen {
       return var4;
    }
 
-   private void look() {
-      if (this.game.player != null) {
+   /** Before the world is drawn, so that the view turns in this frame and not in the next one. */
+   void look() {
+      if (this.looking && this.game.player != null) {
          float[] var1 = this.motion();
          if (var1[0] != 0.0F || var1[1] != 0.0F) {
             double var2 = this.sensitivity() * 0.6 + 0.2;
@@ -240,6 +249,9 @@ final class PhoneScreen extends Screen {
          int[] var5 = this.glass.point(var1, var3);
          boolean var6 = var5[0] >= 0 && var5[1] >= 0 && var5[0] < 540 && var5[1] < 960;
          this.app.hover(var6 ? var5[0] : -1, var6 ? var5[1] : -1);
+         if (this.surfs() && WebPage.on(var5[0], var5[1])) {
+            this.web.move(var5[0], var5[1] - WebPage.TOP);
+         }
       }
    }
 
@@ -256,6 +268,11 @@ final class PhoneScreen extends Screen {
          } else {
             int[] var4 = this.glass.point(var1.x(), var1.y());
             this.app.input(var1x -> var1x.press(var4[0], var4[1]));
+            if (this.surfs() && WebPage.on(var4[0], var4[1])) {
+               this.onPage = var1.button();
+               this.web.press(var4[0], var4[1] - WebPage.TOP, this.onPage);
+            }
+
             return true;
          }
       } else {
@@ -266,6 +283,11 @@ final class PhoneScreen extends Screen {
    public boolean mouseDragged(MouseButtonEvent var1, double var2, double var4) {
       if (!this.walking() && var1.button() <= 1) {
          int[] var6 = this.glass.point(var1.x(), var1.y());
+         if (this.onPage != -1) {
+            this.web.move(var6[0], var6[1] - WebPage.TOP);
+            return true;
+         }
+
          this.app.input(var1x -> var1x.drag(var6[0], var6[1]));
          return true;
       } else {
@@ -283,11 +305,25 @@ final class PhoneScreen extends Screen {
       } else {
          int[] var2 = this.glass.point(var1.x(), var1.y());
          this.app.input(var1x -> var1x.release(var2[0], var2[1]));
+         if (this.onPage == var1.button()) {
+            this.web.release(var2[0], var2[1] - WebPage.TOP, this.onPage);
+            this.onPage = -1;
+         }
+
          return true;
       }
    }
 
    public boolean mouseScrolled(double var1, double var3, double var5, double var7) {
+      if (this.surfs()) {
+         int[] at = this.glass.point(var1, var3);
+         if (WebPage.on(at[0], at[1])) {
+            this.web.scroll(at[0], at[1] - WebPage.TOP, var7);
+         }
+
+         return true;
+      }
+
       this.app.input(var2 -> var2.scroll(var7));
       return true;
    }
@@ -379,6 +415,9 @@ final class PhoneScreen extends Screen {
       } else if (var1.key() != 41 && (!this.key.matches(var1) || this.typing())) {
          if (this.walking()) {
             return true;
+         } else if (this.surfs()) {
+            this.web.key(var1, true);
+            return true;
          } else if (var1.key() == 25 && var1.hasControlDownWithQuirk()) {
             String var3 = this.game.keyboardHandler.getClipboard();
             this.app.input(var1x -> var1x.type(var3));
@@ -421,6 +460,10 @@ final class PhoneScreen extends Screen {
          this.tabDown = false;
          return true;
       } else {
+         if (this.surfs()) {
+            this.web.key(var1, false);
+         }
+
          Phone.Key steer = play(var1);
          if (steer != null) {
             this.app.input(phone -> phone.lift(steer));
@@ -439,6 +482,11 @@ final class PhoneScreen extends Screen {
          }
 
          String var2 = var1.codepointAsString();
+         if (this.surfs()) {
+            this.web.type(var2);
+            return true;
+         }
+
          this.app.input(var1x -> var1x.type(var2));
          return true;
       }
