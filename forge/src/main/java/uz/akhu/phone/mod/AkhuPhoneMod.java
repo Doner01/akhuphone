@@ -48,6 +48,7 @@ import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraft.world.biome.Biome;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
+import net.minecraftforge.client.event.DrawBlockHighlightEvent;
 import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
@@ -346,6 +347,14 @@ public final class AkhuPhoneMod implements App.Game {
    /** While the phone is open it is alone on the screen: the game does not draw the own hand or what it holds. */
    @SubscribeEvent
    public void hand(RenderHandEvent event) {
+      if (Shots.extra || this.app.shown()) {
+         event.setCanceled(true);
+      }
+   }
+
+   /** The black box around a block is not part of a photo. */
+   @SubscribeEvent
+   public void outline(DrawBlockHighlightEvent event) {
       if (Shots.extra || this.app.shown()) {
          event.setCanceled(true);
       }
