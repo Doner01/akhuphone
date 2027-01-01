@@ -102,6 +102,9 @@ final class App implements Host {
    private final java.util.Set<String> waiting = new java.util.HashSet<>();
    private String wanted = "";
    private String playing = "";
+   private Sharp.Player sharp;
+   private volatile boolean surfing;
+   private volatile boolean surfs;
    private long playedFrom;
    private int piece;
    private BufferedImage frame;
@@ -167,7 +170,7 @@ final class App implements Host {
 
       this.phone = new Phone(this);
       this.film.filter(this.get("filter", "none"));
-      this.film.recorder(this.recorder::picture);
+      this.film.recorder(this.recorder::picture, this.recorder::video);
       this.thread.scheduleWithFixedDelay(() -> this.safe(this::tick), 500L, 500L, TimeUnit.MILLISECONDS);
       this.run(() -> {
          this.voice();
@@ -204,6 +207,14 @@ final class App implements Host {
 
    boolean plays() {
       return this.plays;
+   }
+
+   boolean surfing() {
+      return this.shown && this.surfing;
+   }
+
+   boolean surfs() {
+      return this.shown && this.surfs;
    }
 
    boolean counts() {
@@ -330,6 +341,8 @@ final class App implements Host {
          this.typing = this.phone.typing();
          this.plays = this.phone.plays();
          this.counts = this.phone.counts();
+         this.surfing = this.phone.surfing();
+         this.surfs = this.phone.surfs();
          this.glass.banner(this.phone.banner());
       } finally {
          // One bad picture must not freeze the phone.
@@ -1214,6 +1227,11 @@ final class App implements Host {
    }
 
    @Override
+   public Host.Sky sky() {
+      return this.game.sky();
+   }
+
+   @Override
    public Host.MapView map() {
       return this.server21.map(this.game.map());
    }
@@ -1317,6 +1335,19 @@ final class App implements Host {
       }
    }
 
+   /** The server and older phones take photos of up to 1600 pixels. */
+   static byte[] sendable(byte[] jpeg) throws IOException {
+      BufferedImage image = Pictures.read(jpeg);
+      if (image == null) {
+         return jpeg;
+      }
+
+      int w = image.getWidth();
+      int h = image.getHeight();
+      double k = Math.min(1.0, 1600.0 / Math.max(w, h));
+      return k == 1.0 && jpeg.length <= 320000 ? jpeg : Pictures.jpeg(Pictures.scale(image, (int)(w * k), (int)(h * k)), 0.92F, 320000);
+   }
+
    @Override
    public void sendPhoto(String chat, String photo) {
       if (!this.home) {
@@ -1329,7 +1360,7 @@ final class App implements Host {
             return;
          }
 
-         byte[] data = Files.readAllBytes(clip ? this.clipFile(photo) : this.photoFile(photo));
+         byte[] data = clip ? Files.readAllBytes(this.clipFile(photo)) : sendable(Files.readAllBytes(this.photoFile(photo)));
             int count = (data.length + 28000 - 1) / 28000;
 
             if (count > OLD_PARTS && this.server < 6) {
@@ -1477,7 +1508,7 @@ final class App implements Host {
                throw new IOException("No picture");
             }
 
-            Files.write(this.photoFile(id), Pictures.jpeg(image, 0.92F, 320000));
+            Files.write(this.photoFile(id), Pictures.jpeg(image, 0.93F));
             this.photos.put(id, image);
             this.gallery = null;
          } catch (IOException var5) {
@@ -1490,6 +1521,10 @@ final class App implements Host {
 
    private Path clipFile(String id) throws IOException {
       return this.photoFile(id).resolveSibling(id + ".clip");
+   }
+
+   private Path sharpFile(String id) throws IOException {
+      return this.photoFile(id).resolveSibling(id + ".sharp");
    }
 
    @Override
@@ -1530,7 +1565,16 @@ final class App implements Host {
          return;
       } else {
          this.stopPlaying();
-         this.recorder.start(video);
+         Sharp.Writer sharp = null;
+         if (video) {
+            try {
+               sharp = new Sharp.Writer(this.folder.resolve("photos").resolve("recording.sharp"));
+            } catch (IOException e) {
+               AkhuPhoneMod.LOG.warn("The sharp video cannot be saved", e);
+            }
+         }
+
+         this.recorder.start(video, sharp);
          this.game.record(true);
       }
    }
@@ -1558,7 +1602,15 @@ final class App implements Host {
    public void recordDrop() {
       if (this.recorder.on()) {
          this.recorder.stop();
+         this.sharpEnd(null);
          this.game.record(false);
+      }
+   }
+
+   private void sharpEnd(Path to) {
+      Sharp.Writer sharp = this.recorder.sharp();
+      if (sharp != null) {
+         sharp.close(to);
       }
    }
 
@@ -1567,6 +1619,7 @@ final class App implements Host {
       byte[] data = this.recorder.stop();
       this.game.record(false);
       if (data == null) {
+         this.sharpEnd(null);
          this.phone.note("Too short, or no sound from the microphone.");
       } else {
          byte[] name = new byte[16];
@@ -1575,9 +1628,11 @@ final class App implements Host {
 
          try {
             Files.write(this.clipFile(id), data);
+            this.sharpEnd(this.sharpFile(id));
             this.gallery = null;
             done.accept(id);
          } catch (IOException e) {
+            this.sharpEnd(null);
             this.phone.note("The recording did not work.");
          }
       }
@@ -1597,11 +1652,20 @@ final class App implements Host {
             this.fetch(id);
          }
       } else {
-         this.wanted = "";
+         this.stopPlaying();
          this.playing = id;
          this.playedFrom = System.currentTimeMillis();
          this.piece = 0;
          this.frame = clip.first();
+         try {
+            if (ours(id) && Files.exists(this.sharpFile(id))) {
+               this.film.show(this.frame);
+               this.sharp = new Sharp.Player(this.sharpFile(id), this.playedFrom, this.film::show);
+            }
+         } catch (IOException e) {
+            AkhuPhoneMod.LOG.debug("Sharp video", e);
+         }
+
          this.playOn(id, clip);
       }
    }
@@ -1619,14 +1683,15 @@ final class App implements Host {
             }
          }
 
-         if (picture != null) {
+         if (picture != null && this.sharp == null) {
             BufferedImage image = Pictures.read(picture);
             this.frame = image == null ? this.frame : image;
             this.changed();
          }
 
          if (now >= clip.length) {
-            this.playing = "";
+            // The next one may be on its way already, and it still wants to be played.
+            this.ended();
             this.changed();
          } else {
             this.thread.schedule(() -> this.safe(() -> this.playOn(id, clip)), 15L, TimeUnit.MILLISECONDS);
@@ -1636,7 +1701,36 @@ final class App implements Host {
 
    @Override
    public void stopPlaying() {
-      this.playing = this.wanted = "";
+      this.wanted = "";
+      this.ended();
+   }
+
+   private void ended() {
+      this.playing = "";
+      if (this.sharp != null) {
+         this.sharp.stop();
+         this.sharp = null;
+      }
+   }
+
+   @Override
+   public String webState() {
+      return this.game.webState();
+   }
+
+   @Override
+   public String webAddress() {
+      return this.game.webAddress();
+   }
+
+   @Override
+   public void web(String what, String url) {
+      this.game.web(what, url);
+   }
+
+   @Override
+   public boolean sharp() {
+      return this.sharp != null;
    }
 
    @Override
@@ -1682,6 +1776,7 @@ final class App implements Host {
       try {
          Files.deleteIfExists(this.photoFile(photo));
       Files.deleteIfExists(this.clipFile(photo));
+      Files.deleteIfExists(this.sharpFile(photo));
       this.clips.remove(photo);
       } catch (IOException var3) {
          this.phone.note("The photo cannot be deleted.");
@@ -1936,6 +2031,10 @@ final class App implements Host {
       default void camera(double zoom, boolean smooth) {
       }
 
+      default Host.Sky sky() {
+         return null;
+      }
+
       /** Where the player is and died last, without what the server knows. */
       default Host.MapView map() {
          return Host.MapView.EMPTY;
@@ -1943,6 +2042,17 @@ final class App implements Host {
 
       default BufferedImage terrain(int x, int z, int step, int w, int h) {
          return null;
+      }
+
+      default String webState() {
+         return "";
+      }
+
+      default String webAddress() {
+         return "";
+      }
+
+      default void web(String what, String url) {
       }
 
       /** Puts a text where Ctrl+V finds it. */

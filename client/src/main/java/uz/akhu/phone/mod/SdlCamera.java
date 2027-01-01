@@ -83,8 +83,7 @@ final class SdlCamera implements Webcam.Source {
             all.stream()
                .filter(s -> s.height() >= 240 && s.width() >= 160 && s.framerate_numerator() >= 5 * s.framerate_denominator())
                .min(
-                  Comparator.<SDL_CameraSpec>comparingInt(s -> -Math.min(30, s.framerate_numerator() / Math.max(1, s.framerate_denominator())))
-                     .thenComparingInt(s -> Math.abs(s.width() * s.height() - 1280 * 720))
+                  Comparator.<SDL_CameraSpec>comparingInt(s -> worse(s.width(), s.height(), s.framerate_numerator() / Math.max(1, s.framerate_denominator())))
                      .thenComparingInt(s -> s.format() == 1196444237 ? 1 : 0)
                )
                .ifPresent(
@@ -98,7 +97,7 @@ final class SdlCamera implements Webcam.Source {
          }
 
          if (want.width() == 0) {
-            want.colorspace(301991328).width(1280).height(720).framerate_numerator(30).framerate_denominator(1);
+            want.colorspace(301991328).width(1920).height(1080).framerate_numerator(30).framerate_denominator(1);
          }
 
          want.format(386930691);
@@ -126,6 +125,13 @@ final class SdlCamera implements Webcam.Source {
       }
 
       return var6;
+   }
+
+   /** How far a format is from 1920 x 1080 with 60 pictures a second; less is better. Smooth comes first, then sharp, then smoother. */
+   static int worse(int width, int height, int rate) {
+      int slow = Math.max(0, 24 - rate) * 20_000_000;
+      int far = Math.abs(width * height - 1920 * 1080);
+      return slow + far * 2 + (60 - Math.min(60, rate));
    }
 
    @Override

@@ -35,8 +35,15 @@ final class Recorder {
    private int packing;
    private int take;
    private float quality;
+   private Sharp.Writer sharp;
 
-   synchronized void start(boolean video) {
+   void start(boolean video) {
+      this.start(video, null);
+   }
+
+   /** With a file, every picture also goes there as sharp as it is. */
+   synchronized void start(boolean video, Sharp.Writer sharp) {
+      this.sharp = sharp;
       this.pieces.clear();
       this.on = true;
       this.video = video;
@@ -71,6 +78,10 @@ final class Recorder {
       int take;
       synchronized (this) {
          time = this.time();
+         if (this.on && this.video && this.sharp != null) {
+            this.sharp.picture(image, time);
+         }
+
          // A little early is fine: the camera and the recording do not beat together.
          if (!this.on || !this.video || time + 6.0 < this.next || this.packing > 3) {
             return;
@@ -126,6 +137,13 @@ final class Recorder {
          this.pieces.add(new Clip.Piece(voice, time, data));
          this.size += 9 + data.length;
       }
+   }
+
+   /** The sharp file of this recording. Whoever takes it closes it. */
+   synchronized Sharp.Writer sharp() {
+      Sharp.Writer was = this.sharp;
+      this.sharp = null;
+      return was;
    }
 
    /** Ends the recording. Returns null when there is nothing worth keeping. */

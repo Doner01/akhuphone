@@ -322,6 +322,24 @@ final class Icons {
             g.draw(open(14.8, 12.2, 17.6, 12.2));
             g.draw(open(6.8, 16.4, 17.6, 16.4));
             break;
+         case "globe":
+            pen(g, 1.9);
+            g.draw(Ui.circle(12.0, 12.0, 9.2));
+            g.draw(new java.awt.geom.Ellipse2D.Double(7.8, 2.8, 8.4, 18.4));
+            g.draw(open(3.6, 9.0, 20.4, 9.0));
+            g.draw(open(3.6, 15.0, 20.4, 15.0));
+            break;
+         case "insta":
+            pen(g, 2.1);
+            g.draw(Ui.round(3.2, 3.2, 17.6, 17.6, 5.2));
+            g.draw(Ui.circle(12.0, 12.0, 4.1));
+            g.fill(Ui.circle(16.9, 7.1, 1.3));
+            break;
+         case "reload":
+            pen(g, 2.2);
+            g.draw(new java.awt.geom.Arc2D.Double(4.4, 4.4, 15.2, 15.2, 40.0, 290.0, 0));
+            g.fill(path(20.6, 3.6, 20.6, 10.4, 13.8, 10.4));
+            break;
          case "flag":
             pen(g, 2.4);
             g.draw(open(5.4, 3.4, 5.4, 21.0));

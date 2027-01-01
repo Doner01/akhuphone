@@ -88,4 +88,20 @@ class CameraTest {
       assertTrue(count <= 4 * 32, "not more than 30 a second: " + count);
       assertEquals(540, last.getWidth());
    }
+
+   @Test
+   void theGameStaysSmoothWithAnExtraPicture() {
+      double step = 1.0E9 / 60.0;
+      double gap = 0.0;
+      for (int i = 0; i < 60; i++) {
+         gap = Shots.gap(gap, 30.0E6, step);
+      }
+
+      assertEquals(50.0E6, gap, 1.0);
+      for (int i = 0; i < 120; i++) {
+         gap = Shots.gap(gap, 10.0E6, step);
+      }
+
+      assertEquals(step, gap, 1.0);
+   }
 }

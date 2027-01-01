@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -18,12 +19,15 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.concurrent.locks.ReentrantLock;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
+import net.minecraft.resources.Identifier;
 import uz.akhu.phone.mod.ui.Case;
 import uz.akhu.phone.mod.ui.Phone;
 
@@ -56,7 +60,11 @@ final class Glass {
    private double rolled;
    private double roll;
    private boolean turned;
+   /** Draws what the camera sees, also where the game left it transparent. */
+   private static final RenderPipeline VIEW = view(RenderPipelines.GUI_OPAQUE_TEXTURED_BACKGROUND);
    private final Film film;
+   private final Supplier<TextureSetup> web;
+   private final Supplier<Shots.Seen> seen;
    private final Glass.Layer screen = new Glass.Layer("screen");
    private final Glass.Layer front = new Glass.Layer("case");
    private final Glass.Layer side = new Glass.Layer("side");
@@ -76,7 +84,27 @@ final class Glass {
    private int w;
    private int h;
 
+   private static RenderPipeline view(RenderPipeline like) {
+      RenderPipeline.Builder view = RenderPipeline.builder()
+         .withLocation(Identifier.fromNamespaceAndPath("akhuphone", "pipeline/view"))
+         .withVertexShader(like.getShaders().get(ShaderType.VERTEX))
+         .withFragmentShader(Identifier.fromNamespaceAndPath("akhuphone", "core/view"))
+         .withVertexBinding(0, like.getVertexFormatBinding(0))
+         .withPrimitiveTopology(like.getPrimitiveTopology())
+         .withColorTargetState(like.getColorTargetStates().get(0))
+         .withDepthStencilState(Optional.ofNullable(like.getDepthStencilState()))
+         .withCull(like.isCull());
+      like.getBindGroupLayouts().forEach(view::withBindGroupLayout);
+      return view.build();
+   }
+
    Glass(Film film) {
+      this(film, () -> null, () -> null);
+   }
+
+   Glass(Film film, Supplier<TextureSetup> web, Supplier<Shots.Seen> seen) {
+      this.seen = seen;
+      this.web = web;
       this.film = film;
       // Getting a picture ready takes some milliseconds. This way the game does not wait for it.
       film.screens(image -> this.own.put(image, false), image -> this.other.put(image, false));
@@ -256,6 +284,30 @@ final class Glass {
          g.nextStratum();
 
          for (Phone.Video v : this.videos) {
+            if (v.web()) {
+               TextureSetup page = this.web.get();
+               if (page != null) {
+                  // Two lines more at the top and the bottom, so the case does not show through the edge of the hole.
+                  double more = 2.0 / v.h();
+                  this.add(g, RenderPipelines.GUI_TEXTURED, page, 32 + v.x(), 30 + v.y(), v.w(), v.h() + 4, 0.0, 0.0, 0.0, -more, 1.0, 1.0 + more);
+                  g.nextStratum();
+               }
+
+               continue;
+            }
+
+            Shots.Seen seen = v.own() ? this.seen.get() : null;
+            if (seen != null) {
+               this.turned = this.rolled > 0.5;
+               double box = this.turned ? (double)v.h() / v.w() : (double)v.w() / v.h();
+               double halfX = Math.min(1.0, box / seen.shape()) / seen.zoom() / 2.0;
+               double halfY = Math.min(1.0, seen.shape() / box) / seen.zoom() / 2.0;
+               this.add(g, VIEW, seen.texture(), 32 + v.x(), 32 + v.y(), v.w(), v.h(), v.r(), 0.0, 0.5 - halfX, 0.5 + halfY, 0.5 + halfX, 0.5 - halfY);
+               this.turned = false;
+               g.nextStratum();
+               continue;
+            }
+
             BufferedImage picture = v.own() ? this.film.own() : this.film.other();
             Glass.Layer layer = v.own() ? this.own : this.other;
             if (picture != null) {
