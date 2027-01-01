@@ -7,7 +7,6 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 final class Webcam {
-   private static final int PAUSE = 55;
    private static final int PATIENCE = 6000;
    private final Webcam.Opener opener;
    private final Executor game;
@@ -17,6 +16,7 @@ final class Webcam {
    private Webcam.Session session;
    private volatile boolean open;
    private volatile boolean wide;
+   private volatile boolean slow;
    private volatile BufferedImage preview;
 
    Webcam(Webcam.Opener opener, Executor game, Consumer<BufferedImage> film, Consumer<String> say) {
@@ -40,6 +40,11 @@ final class Webcam {
 
    void wide(boolean yes) {
       this.wide = yes;
+   }
+
+   /** A call sends 30 pictures a second, so more would be for nothing. */
+   void slow(boolean yes) {
+      this.slow = yes;
    }
 
    void start() {
@@ -124,17 +129,23 @@ final class Webcam {
       private void film(Webcam.Source camera) throws IOException {
          long good = System.currentTimeMillis();
          long sent = 0L;
+         long shown = 0L;
 
          while (this.running) {
             long now = System.currentTimeMillis();
-            boolean want = now - sent >= 12L;
+            boolean want = now - sent >= (Webcam.this.slow ? 28L : 12L);
             Webcam.Frame frame = camera.next(want);
             if (frame != null && want) {
                sent = now;
                BufferedImage image = Pictures.phone(frame.rgb, frame.width, frame.height, Webcam.this.wide);
                if (!Pictures.empty(image)) {
                   good = now;
-                  Webcam.this.preview = image.getWidth() > image.getHeight() ? Pictures.scale(image, 160, 90) : Pictures.scale(image, 90, 160);
+                  // The small one beside the chat does not have to be as smooth.
+                  if (now - shown >= 66L) {
+                     shown = now;
+                     Webcam.this.preview = image.getWidth() > image.getHeight() ? Pictures.scale(image, 160, 90) : Pictures.scale(image, 90, 160);
+                  }
+
                   if (this.running) {
                      Webcam.this.film.accept(image);
                   }

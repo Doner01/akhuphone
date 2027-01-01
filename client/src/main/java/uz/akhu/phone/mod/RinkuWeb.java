@@ -6,6 +6,8 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import de.keksuccino.rinku.Rinku;
 import de.keksuccino.rinku.RinkuBrowser;
 import de.keksuccino.rinku.RinkuSettings;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -13,6 +15,7 @@ import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.input.KeyEvent;
 import org.cef.browser.CefBrowser;
 import org.cef.browser.CefFrame;
+import org.cef.handler.CefDisplayHandler;
 import org.cef.handler.CefLifeSpanHandlerAdapter;
 import org.cef.handler.CefLoadHandlerAdapter;
 import uz.akhu.phone.mod.ui.WebPage;
@@ -36,6 +39,9 @@ final class RinkuWeb implements Web {
    private boolean drawn;
    private volatile String state = "wait";
    private volatile String address = "";
+   private volatile boolean full;
+   private int w = WebPage.W;
+   private int h = WebPage.H;
 
    RinkuWeb(Minecraft game) {
       this.game = game;
@@ -99,6 +105,22 @@ final class RinkuWeb implements Web {
                return from == RinkuWeb.this.browser;
             }
          });
+         // Rinku does not pass on that a video wants the whole screen, so this stands before it and passes on the rest.
+         CefDisplayHandler rinku = Rinku.getClient();
+         Rinku.getClient().getHandle().removeDisplayHandler();
+         Rinku.getClient().getHandle().addDisplayHandler((CefDisplayHandler)Proxy.newProxyInstance(
+            RinkuWeb.class.getClassLoader(), new Class<?>[]{CefDisplayHandler.class}, (me, method, args) -> {
+               if (method.getName().equals("onFullscreenModeChange") && args[0] == this.browser) {
+                  this.full = (Boolean)args[1];
+               }
+
+               try {
+                  return method.invoke(rinku, args);
+               } catch (InvocationTargetException e) {
+                  throw e.getCause();
+               }
+            }
+         ));
          // A phone has no scroll bars.
          Rinku.getClient().addLoadHandler(new CefLoadHandlerAdapter() {
             @Override
@@ -113,12 +135,35 @@ final class RinkuWeb implements Web {
       }
 
       try {
-         this.browser = Rinku.createBrowser(this.last.getOrDefault(this.app, this.app), false, WebPage.W, WebPage.H);
-         this.browser.resize(WebPage.W, WebPage.H);
+         this.browser = Rinku.createBrowser(this.last.getOrDefault(this.app, this.app), false, this.w, this.h);
+         this.browser.resize(this.w, this.h);
          this.shown = false;
       } catch (RuntimeException | LinkageError e) {
          AkhuPhoneMod.LOG.warn("The browser does not start", e);
          this.state = "failed";
+      }
+   }
+
+   @Override
+   public void size(int w, int h) {
+      if (w != this.w || h != this.h) {
+         this.w = w;
+         this.h = h;
+         if (this.browser != null) {
+            this.browser.resize(w, h);
+         }
+      }
+   }
+
+   @Override
+   public boolean full() {
+      return this.full;
+   }
+
+   @Override
+   public void leaveFull() {
+      if (this.browser != null) {
+         this.browser.executeJavaScript("document.exitFullscreen()", "", 0);
       }
    }
 
@@ -153,6 +198,7 @@ final class RinkuWeb implements Web {
       if (this.browser != null) {
          this.browser.close();
          this.browser = null;
+         this.full = false;
          this.state = "wait";
          this.address = "";
       }
@@ -182,6 +228,10 @@ final class RinkuWeb implements Web {
          this.shown = shown;
          this.browser.setAudioMuted(!shown);
          this.browser.setFocus(shown);
+         // A video that nobody sees would slow the game down for another minute. It goes on when the page is back.
+         this.browser.executeJavaScript(shown
+            ? "document.querySelectorAll('video,audio').forEach(v=>{if(v.akhu){v.akhu=0;v.play().catch(()=>{})}})"
+            : "document.querySelectorAll('video,audio').forEach(v=>{if(!v.paused){v.akhu=1;v.pause()}})", "", 0);
       }
 
       String at = this.browser.getURL();

@@ -14,6 +14,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -132,6 +133,7 @@ final class App implements Host {
    record Noise(String name, float loud, float pitch) {
    }
 
+   private volatile boolean unsaved;
    private Boolean webcam;
    private List<String> mics;
    private final Map<String, BufferedImage> heads = new HashMap<>();
@@ -292,7 +294,10 @@ final class App implements Host {
    /** What is being written right now is finished first, so that no file is left half written. */
    void quit() {
       try {
-         this.thread.execute(this.thread::shutdownNow);
+         this.thread.execute(() -> {
+            this.save();
+            this.thread.shutdownNow();
+         });
          this.thread.awaitTermination(2L, TimeUnit.SECONDS);
       } catch (RejectedExecutionException e) {
          return;
@@ -523,6 +528,10 @@ final class App implements Host {
             }
          } else if (o.has("event")) {
             this.event(o);
+            // These change nothing on the screen, and in a call they come all the time.
+            if (List.of("noise", "hold").contains(o.get("event").getAsString())) {
+               return;
+            }
          }
 
          this.changed();
@@ -565,7 +574,7 @@ final class App implements Host {
                float loud = this.level();
                for (var one : o.getAsJsonArray("s")) {
                   JsonArray s = one.getAsJsonArray();
-                  this.game.noise(new Noise(s.get(0).getAsString(), Math.clamp(s.get(1).getAsFloat(), 0.0F, 1.0F) * loud, s.get(2).getAsFloat()));
+                  this.game.noise(new Noise(s.get(0).getAsString(), Math.clamp(s.get(1).getAsFloat(), 0.0F, 1.0F) * Math.min(1.0F, loud), s.get(2).getAsFloat()));
                }
             }
             break;
@@ -1719,6 +1728,11 @@ final class App implements Host {
    }
 
    @Override
+   public boolean webFull() {
+      return this.game.webFull();
+   }
+
+   @Override
    public String webAddress() {
       return this.game.webAddress();
    }
@@ -1894,6 +1908,37 @@ final class App implements Host {
       return this.saved.getProperty(key, standard);
    }
 
+   /** Saves the settings a little later, because a slider changes them many times a second. */
+   private void keep() {
+      if (!this.unsaved) {
+         this.unsaved = true;
+         try {
+            this.thread.schedule(() -> this.safe(this::save), 300L, TimeUnit.MILLISECONDS);
+         } catch (RejectedExecutionException e) {
+            this.save();
+         }
+      }
+   }
+
+   /** A new file takes the place of the old one only when it is complete, so a crash cannot cost the settings. */
+   private void save() {
+      if (!this.unsaved) {
+         return;
+      }
+
+      this.unsaved = false;
+      Path fresh = this.folder.resolve("phone.properties.new");
+      try {
+         try (Writer out = Files.newBufferedWriter(fresh)) {
+            this.saved.store(out, null);
+         }
+
+         Files.move(fresh, this.file(), StandardCopyOption.REPLACE_EXISTING);
+      } catch (IOException e) {
+         AkhuPhoneMod.LOG.warn("The phone settings cannot be saved", e);
+      }
+   }
+
    @Override
    public void set(String key, String value) {
       this.set(key, value, true);
@@ -1915,12 +1960,7 @@ final class App implements Host {
 
       if (!value.equals(this.saved.getProperty(key))) {
          this.saved.setProperty(key, value);
-
-         try (Writer out = Files.newBufferedWriter(this.file())) {
-            this.saved.store(out, null);
-         } catch (IOException var9) {
-            AkhuPhoneMod.LOG.warn("The phone settings cannot be saved", var9);
-         }
+         this.keep();
 
          if (key.equals("smooth")) {
             this.lens();
@@ -1939,19 +1979,34 @@ final class App implements Host {
    }
 
    private float level() {
+      return this.part("volume", 100, 200);
+   }
+
+   /** A setting in percent. */
+   private float part(String key, int standard, int most) {
       try {
-         return Math.clamp(Float.parseFloat(this.get("volume", "100")) / 100.0F, 0.0F, 1.0F);
+         return Math.clamp(Float.parseFloat(this.get(key, String.valueOf(standard))), 0.0F, most) / 100.0F;
       } catch (NumberFormatException e) {
-         return 1.0F;
+         return standard / 100.0F;
       }
    }
 
    private void voice() {
       float volume = this.level();
       String output = this.get("output", "Standard");
-
+      this.game.tune(this.part("micvolume", 100, 200), this.part("gate", 50, 100), this.get("clean", "on").equals("on"));
       String mic = this.get("microphone", "Standard");
       this.game.voice(this.get("speaker", "on").equals("on"), volume, mic.equals("Standard") ? "" : mic, output.equals("Standard") ? "" : output);
+   }
+
+   @Override
+   public void testMic(boolean on) {
+      this.game.testMic(on);
+   }
+
+   @Override
+   public double micLevel() {
+      return this.game.micLevel();
    }
 
    @Override
@@ -1989,6 +2044,18 @@ final class App implements Host {
       void mute(boolean var1);
 
       void voice(boolean on, float loud, String microphone, String speaker);
+
+      default void tune(double gain, double gate, boolean clean) {
+      }
+
+      /** Plays the own microphone back to the player. */
+      default void testMic(boolean on) {
+      }
+
+      /** From 0 to 1, or -1 while the microphone is closed. */
+      default double micLevel() {
+         return -1.0;
+      }
 
       /** Plays a sound from the other end of a call. */
       void noise(Noise noise);
@@ -2046,6 +2113,10 @@ final class App implements Host {
 
       default String webState() {
          return "";
+      }
+
+      default boolean webFull() {
+         return false;
       }
 
       default String webAddress() {

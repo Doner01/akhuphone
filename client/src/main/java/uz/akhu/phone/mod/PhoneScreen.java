@@ -16,7 +16,6 @@ import org.lwjgl.sdl.SDLKeyboard;
 import org.lwjgl.sdl.SDLMouse;
 import org.lwjgl.system.MemoryStack;
 import uz.akhu.phone.mod.ui.Phone;
-import uz.akhu.phone.mod.ui.WebPage;
 
 final class PhoneScreen extends Screen {
    private static final int SCAN_R = 21;
@@ -249,8 +248,9 @@ final class PhoneScreen extends Screen {
          int[] var5 = this.glass.point(var1, var3);
          boolean var6 = var5[0] >= 0 && var5[1] >= 0 && var5[0] < 540 && var5[1] < 960;
          this.app.hover(var6 ? var5[0] : -1, var6 ? var5[1] : -1);
-         if (this.surfs() && WebPage.on(var5[0], var5[1])) {
-            this.web.move(var5[0], var5[1] - WebPage.TOP);
+         int[] on = this.glass.onPage(var1, var3);
+         if (this.surfs() && on[2] == 1) {
+            this.web.move(on[0], on[1]);
          }
       }
    }
@@ -268,9 +268,10 @@ final class PhoneScreen extends Screen {
          } else {
             int[] var4 = this.glass.point(var1.x(), var1.y());
             this.app.input(var1x -> var1x.press(var4[0], var4[1]));
-            if (this.surfs() && WebPage.on(var4[0], var4[1])) {
+            int[] on = this.glass.onPage(var1.x(), var1.y());
+            if (this.surfs() && on[2] == 1) {
                this.onPage = var1.button();
-               this.web.press(var4[0], var4[1] - WebPage.TOP, this.onPage);
+               this.web.press(on[0], on[1], this.onPage);
             }
 
             return true;
@@ -282,12 +283,13 @@ final class PhoneScreen extends Screen {
 
    public boolean mouseDragged(MouseButtonEvent var1, double var2, double var4) {
       if (!this.walking() && var1.button() <= 1) {
-         int[] var6 = this.glass.point(var1.x(), var1.y());
          if (this.onPage != -1) {
-            this.web.move(var6[0], var6[1] - WebPage.TOP);
+            int[] on = this.glass.onPage(var1.x(), var1.y());
+            this.web.move(on[0], on[1]);
             return true;
          }
 
+         int[] var6 = this.glass.point(var1.x(), var1.y());
          this.app.input(var1x -> var1x.drag(var6[0], var6[1]));
          return true;
       } else {
@@ -306,7 +308,8 @@ final class PhoneScreen extends Screen {
          int[] var2 = this.glass.point(var1.x(), var1.y());
          this.app.input(var1x -> var1x.release(var2[0], var2[1]));
          if (this.onPage == var1.button()) {
-            this.web.release(var2[0], var2[1] - WebPage.TOP, this.onPage);
+            int[] on = this.glass.onPage(var1.x(), var1.y());
+            this.web.release(on[0], on[1], this.onPage);
             this.onPage = -1;
          }
 
@@ -316,9 +319,9 @@ final class PhoneScreen extends Screen {
 
    public boolean mouseScrolled(double var1, double var3, double var5, double var7) {
       if (this.surfs()) {
-         int[] at = this.glass.point(var1, var3);
-         if (WebPage.on(at[0], at[1])) {
-            this.web.scroll(at[0], at[1] - WebPage.TOP, var7);
+         int[] on = this.glass.onPage(var1, var3);
+         if (on[2] == 1) {
+            this.web.scroll(on[0], on[1], var7);
          }
 
          return true;
@@ -445,6 +448,9 @@ final class PhoneScreen extends Screen {
 
             return true;
          }
+      } else if (var1.key() == 41 && this.surfs() && this.web.full()) {
+         this.web.leaveFull();
+         return true;
       } else {
          this.onClose();
          return true;

@@ -62,8 +62,9 @@ final class Apps {
 
             Ui.text(g, Ui.fit(c.name(), 2, 24.0, 250.0), 112.0, y + 41.0, 2, 24.0, missed ? Ui.RED : Ui.INK, 0);
             String what = c.text().startsWith("Call ") ? Words.of(c.mine() ? "You called, %s" : "Called you, %s", c.text().substring(5)) : Words.of(c.mine() && c.text().startsWith("Missed") ? "No answer" : c.text());
-            Ui.text(g, what, 112.0, y + 69.0, 0, 19.5, Ui.GREY, 0);
-            Ui.text(g, this.phone.ago(c.time()), 440.0, y + 53.0, 0, 19.0, Ui.GREY, 2);
+            String ago = this.phone.ago(c.time());
+            Ui.text(g, Ui.fit(what, 0, 19.5, 312.0 - Ui.width(ago, 0, 19.0)), 112.0, y + 69.0, 0, 19.5, Ui.GREY, 0);
+            Ui.text(g, ago, 440.0, y + 53.0, 0, 19.0, Ui.GREY, 2);
             this.phone.button(g, "again" + i, "phone", 486.0, y + 45.0, 26.0, new Color(15333613), new Color(2073928), () -> this.phone.dial(c.id(), false));
             Ui.fill(g, new java.awt.geom.Rectangle2D.Double(112.0, y + 89.0, 428.0, 1.0), Ui.LINE);
          }

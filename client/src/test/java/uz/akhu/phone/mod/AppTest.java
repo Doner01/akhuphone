@@ -82,6 +82,22 @@ class AppTest {
    }
 
    @Test
+   void settingsAreKeptAtOnceAndWhenTheGameCloses(@TempDir Path folder) throws Exception {
+      this.app.quit();
+      this.start(folder, URI.create("http://127.0.0.1:9/"));
+      Path file = folder.resolve("phone.properties");
+      for (int i = 0; i < 100; i++) {
+         this.app.set("micvolume", String.valueOf(i));
+      }
+
+      until("saved", () -> java.nio.file.Files.exists(file));
+      assertTrue(java.nio.file.Files.readString(file).contains("micvolume=99"));
+      this.app.set("micvolume", "150");
+      this.app.quit();
+      assertTrue(java.nio.file.Files.readString(file).contains("micvolume=150"));
+   }
+
+   @Test
    void messageReadOnTheScreenIsNotUnread() throws Exception {
       until("connected", () -> this.game.count("people") == 1);
       this.openChat();

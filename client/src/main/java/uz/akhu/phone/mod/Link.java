@@ -168,7 +168,14 @@ final class Link {
       } else if (response.statusCode() != 200) {
          throw new IOException("HTTP " + response.statusCode());
       } else {
-         Link.Answer answer = (Link.Answer)GSON.fromJson(key.unlock(this.number, response.body()), Link.Answer.class);
+         Link.Answer answer;
+         try {
+            answer = GSON.fromJson(key.unlock(this.number, response.body()), Link.Answer.class);
+         } catch (RuntimeException e) {
+            // Anything else than an IOException here would end all chats until the next start.
+            throw new IOException(e);
+         }
+
          if (answer != null && (answer.last != 0L || answer.chats != null || answer.version > 0)) {
             return answer;
          } else {

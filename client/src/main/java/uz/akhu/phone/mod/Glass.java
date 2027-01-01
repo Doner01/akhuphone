@@ -88,6 +88,8 @@ final class Glass {
    private double bannerIn;
    private int w;
    private int h;
+   /** Whether the monitor shows more than half of a Full HD picture on the phone. */
+   private volatile boolean fine;
 
    private static RenderPipeline view(RenderPipeline like) {
       RenderPipeline.Builder view = RenderPipeline.builder()
@@ -112,7 +114,20 @@ final class Glass {
       this.web = web;
       this.film = film;
       // Getting a picture ready takes some milliseconds. This way the game does not wait for it.
-      film.screens(image -> this.own.put(image, false), image -> this.other.put(image, false));
+      film.screens(image -> this.own.put(this.fine ? image : half(image), false), image -> this.other.put(image, false));
+   }
+
+   /** On a usual monitor the phone is not wider than half of a Full HD picture, so the rest would be sent for nothing. */
+   static BufferedImage half(BufferedImage image) {
+      int w = image.getWidth();
+      int h = image.getHeight();
+      if (Math.min(w, h) < 1080) {
+         return image;
+      }
+
+      BufferedImage small = new BufferedImage(w / 2, h / 2, BufferedImage.TYPE_INT_RGB);
+      Layer.half(Pictures.pixels(image), w, h, Pictures.pixels(small), 0, h / 2);
+      return small;
    }
 
    void screen(BufferedImage image, List<Phone.Video> video, String rgb) {
@@ -247,6 +262,7 @@ final class Glass {
       this.last = time;
       this.w = g.guiWidth();
       this.h = g.guiHeight();
+      this.fine = net.minecraft.client.Minecraft.getInstance().getWindow().getHeight() > 1250;
       this.shown = Math.clamp(this.shown + (open ? step : -step) / 0.2, 0.0, 1.0);
       Glass.Pose aim = corner ? this.inside(right ? CORNER_RIGHT : CORNER, 1.0) : AWAY;
       this.rest = this.rest.to(aim, Math.min(1.0, step * 12.0));
@@ -293,8 +309,12 @@ final class Glass {
                TextureSetup page = this.web.get();
                if (page != null) {
                   // Two lines more at the top and the bottom, so the case does not show through the edge of the hole.
-                  double more = 2.0 / v.h();
-                  this.add(g, RenderPipelines.GUI_TEXTURED, page, 32 + v.x(), 30 + v.y(), v.w(), v.h() + 4, 0.0, 0.0, 0.0, -more, 1.0, 1.0 + more);
+                  this.turned = v.lies();
+                  double more = 2.0 / (this.turned ? v.w() : v.h());
+                  int x = this.turned ? 2 : 0;
+                  int y = 2 - x;
+                  this.add(g, RenderPipelines.GUI_TEXTURED, page, 32 + v.x() - x, 32 + v.y() - y, v.w() + 2 * x, v.h() + 2 * y, 0.0, 0.0, 0.0, -more, 1.0, 1.0 + more);
+                  this.turned = false;
                   g.nextStratum();
                }
 
@@ -315,10 +335,6 @@ final class Glass {
 
             BufferedImage picture = v.own() ? this.film.own() : this.film.other();
             Glass.Layer layer = v.own() ? this.own : this.other;
-            if (picture != null) {
-               layer.put(picture, false);
-            }
-
             TextureSetup moving = layer.view();
             if (moving != null && picture != null) {
                this.turned = this.rolled > 0.5;
@@ -464,6 +480,36 @@ final class Glass {
       return new double[]{this.now.x * this.w + sx * k, this.now.y * this.h + sy * k};
    }
 
+   private Phone.Video page() {
+      for (Phone.Video v : this.videos) {
+         if (v.web()) {
+            return v;
+         }
+      }
+
+      return null;
+   }
+
+   /** How wide and high the page in the browser is, or null without one. */
+   int[] pageSize() {
+      Phone.Video v = this.page();
+      return v == null ? null : (v.lies() ? new int[]{v.h(), v.w()} : new int[]{v.w(), v.h()});
+   }
+
+   /** Where this point is on the page in the browser. The last number is 1 on the page and 0 outside. */
+   int[] onPage(double mx, double my) {
+      Phone.Video v = this.page();
+      if (v == null) {
+         return new int[3];
+      }
+
+      int[] at = this.point(mx, my);
+      int x = at[0] - v.x();
+      int y = at[1] - v.y();
+      int in = x >= 0 && x < v.w() && y >= 0 && y < v.h() ? 1 : 0;
+      return v.lies() ? new int[]{y, v.w() - 1 - x, in} : new int[]{x, y, in};
+   }
+
    int[] point(double mx, double my) {
       double s = this.h * this.now.size / 1024.0;
       double dx = mx - this.now.x * this.w;
@@ -581,14 +627,17 @@ final class Glass {
       }
    }
 
-   private static final class Layer {
+   static final class Layer {
       private final ReentrantLock lock = new ReentrantLock();
       private final String name;
-      private ByteBuffer data;
+      ByteBuffer data;
       private int[][] levels;
       private int wide;
       private int w;
       private int h;
+      /** The rows that are not on the graphics card yet. */
+      int top;
+      int end;
       private volatile boolean fresh;
       private volatile BufferedImage last;
       private GpuTexture texture;
@@ -623,21 +672,43 @@ final class Glass {
             this.wide = width;
          }
 
+         // Mostly only a few rows are new, like a blinking line in a text. Only those are made smaller and sent.
          int[] first = this.levels[0];
-         int changed = 0;
-         for (int i = 0; i < first.length; i++) {
-            int c = from[i] | solid;
-            int now = c & -16711936 | c >> 16 & 0xFF | (c & 0xFF) << 16;
-            changed |= now ^ first[i];
-            first[i] = now;
+         int top = height;
+         int end = 0;
+         for (int y = 0; y < height; y++) {
+            int changed = 0;
+            for (int i = y * width, to = i + width; i < to; i++) {
+               int c = from[i] | solid;
+               int now = c & -16711936 | c >> 16 & 0xFF | (c & 0xFF) << 16;
+               changed |= now ^ first[i];
+               first[i] = now;
+            }
+
+            if (changed != 0) {
+               top = Math.min(top, y);
+               end = y + 1;
+            }
          }
 
-         if (same && changed == 0 && (this.fresh || this.view != null)) {
-            return;
+         if (!same) {
+            top = 0;
+            end = height;
+         } else if (end == 0) {
+            if (this.fresh || this.view != null) {
+               return;
+            }
+
+            end = height;
+            top = 0;
          }
 
+         // A row of the smallest picture stands for four of the big one.
+         int each = 1 << MIPS - 1;
+         top = top / each * each;
+         end = Math.min(height, (end + each - 1) / each * each);
          for (int l = 1; l < MIPS; l++) {
-            half(this.levels[l - 1], width >> l - 1, height >> l - 1, this.levels[l]);
+            half(this.levels[l - 1], width >> l - 1, height >> l - 1, this.levels[l], top >> l, rows(end, height, l));
          }
 
          this.lock.lock();
@@ -649,29 +720,40 @@ final class Glass {
                size += level.length * 4;
             }
 
-            if (this.data == null || this.data.capacity() != size) {
+            if (this.data == null || this.data.capacity() != size || this.w != width || this.h != height) {
                this.data = ByteBuffer.allocateDirect(size).order(ByteOrder.LITTLE_ENDIAN);
+               top = 0;
+               end = height;
             }
 
             IntBuffer out = this.data.asIntBuffer();
-
-            for (int[] level : this.levels) {
-               out.put(level);
+            int at = 0;
+            for (int l = 0; l < MIPS; l++) {
+               int across = width >> l;
+               int start = (top >> l) * across;
+               out.put(at + start, this.levels[l], start, rows(end, height, l) * across - start);
+               at += this.levels[l].length;
             }
 
             this.w = width;
             this.h = height;
+            this.top = this.fresh ? Math.min(this.top, top) : top;
+            this.end = this.fresh ? Math.max(this.end, end) : end;
             this.fresh = true;
          } finally {
             this.lock.unlock();
          }
       }
 
-      private static void half(int[] from, int w, int h, int[] to) {
-         int toW = w / 2;
-         int toH = h / 2;
+      /** Where the changed rows end in the picture of this level. */
+      private static int rows(int end, int height, int level) {
+         return Math.min(height >> level, end + (1 << level) - 1 >> level);
+      }
 
-         for (int y = 0; y < toH; y++) {
+      private static void half(int[] from, int w, int h, int[] to, int top, int end) {
+         int toW = w / 2;
+
+         for (int y = top; y < Math.min(h / 2, end); y++) {
             for (int x = 0; x < toW; x++) {
                int at = (y * w + x) * 2;
                int a = from[at];
@@ -696,16 +778,23 @@ final class Glass {
                      this.close();
                      this.texture = RenderSystem.getDevice().createTexture(() -> "AkhuPhone " + this.name, 5, GpuFormat.RGBA8_UNORM, this.w, this.h, 1, 3);
                      this.view = RenderSystem.getDevice().createTextureView(this.texture);
+                     this.top = 0;
+                     this.end = this.h;
                   }
 
                   int at = 0;
 
                   for (int l = 0; l < 3; l++) {
-                     int size = (this.w >> l) * (this.h >> l) * 4;
-                     RenderSystem.getDevice()
-                        .createCommandEncoder()
-                        .writeToTexture(this.texture, this.data.slice(at, size), l, 0, 0, 0, this.w >> l, this.h >> l);
-                     at += size;
+                     int across = this.w >> l;
+                     int start = this.top >> l;
+                     int many = rows(this.end, this.h, l) - start;
+                     if (many > 0) {
+                        RenderSystem.getDevice()
+                           .createCommandEncoder()
+                           .writeToTexture(this.texture, this.data.slice(at + start * across * 4, many * across * 4), l, 0, 0, start, across, many);
+                     }
+
+                     at += across * (this.h >> l) * 4;
                   }
 
                   this.fresh = false;

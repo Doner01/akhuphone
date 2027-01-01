@@ -92,6 +92,9 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    private SurfaceSurvey surface;
    private boolean micAllowed;
    private boolean muted;
+   /** The player hears the own microphone, in the settings. */
+   private volatile boolean testing;
+   private int ticks;
    private boolean speaker = true;
    private volatile float volume = 1.0F;
    private volatile String chosenMic = "";
@@ -184,6 +187,8 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          data -> {
             if (this.recording) {
                this.app.recordVoice(data);
+            } else if (this.testing) {
+               this.game.execute(() -> this.voice.hear(data));
             } else {
                this.send(Bytes.VOICE, data);
             }
@@ -204,6 +209,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          int state = this.home() && packet.data().length == 1 ? packet.data()[0] : -1;
          if (state == 2 || state == 3) {
             this.micAllowed = state == 2;
+            this.testing &= !this.micAllowed;
             if (this.micAllowed) {
                this.voice.retry();
             }
@@ -279,6 +285,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
       this.micAllowed = false;
       this.muted = false;
       this.recording = false;
+      this.testing = false;
       this.voice.stop();
       this.keyMade = false;
       this.app.visit();
@@ -286,11 +293,20 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
 
    private void tick() {
       if (this.web != null) {
+         int[] page = this.glass.pageSize();
+         if (page != null) {
+            this.web.size(page[0], page[1]);
+         }
+
          this.web.tick(this.app.surfing());
       }
 
       this.surface.tick(this.game);
-      this.sky = this.lookUp();
+      // Twice a second is enough for the weather.
+      if (this.ticks++ % 10 == 0) {
+         this.sky = this.lookUp();
+      }
+
       if (!this.listening && this.game.getSoundManager() != null) {
          this.listening = true;
          this.game.getSoundManager().addListener(this::heard);
@@ -314,6 +330,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          }
       }
 
+      this.webcam.slow(this.film.live());
       if (this.webcam.on() && !this.app.small() && !(this.game.gui.screen() instanceof PhoneScreen)) {
          this.webcam.stop();
       }
@@ -333,7 +350,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    }
 
    private void mic() {
-      this.voice.mic(this.recording || this.micAllowed && !this.muted);
+      this.voice.mic(this.recording || this.testing || this.micAllowed && !this.muted);
    }
 
    @Override
@@ -397,6 +414,11 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
    @Override
    public String webState() {
       return this.web == null ? this.install : this.web.state();
+   }
+
+   @Override
+   public boolean webFull() {
+      return this.web != null && this.web.full();
    }
 
    @Override
@@ -510,6 +532,26 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          this.recording = on && this.home();
          this.mic();
       });
+   }
+
+   @Override
+   public void tune(double gain, double gate, boolean clean) {
+      this.voice.tune(gain, gate, clean);
+   }
+
+   @Override
+   public void testMic(boolean on) {
+      this.game.execute(() -> {
+         // A call has the microphone already, and the other one should not hear a test.
+         this.testing = on && !this.micAllowed;
+         this.voice.retry();
+         this.mic();
+      });
+   }
+
+   @Override
+   public double micLevel() {
+      return this.voice.level();
    }
 
    @Override

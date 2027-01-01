@@ -18,6 +18,8 @@ import org.lwjgl.system.MemoryUtil;
 
 final class SdlCamera implements Webcam.Source {
    private long camera;
+   /** Kept for the next picture, because 6 MB for each one keep the garbage collector busy. */
+   private byte[] rgb = new byte[0];
 
    private SdlCamera(long camera) {
       this.camera = camera;
@@ -148,7 +150,11 @@ final class SdlCamera implements Webcam.Source {
 
             int w = picture.w();
             int h = picture.h();
-            byte[] rgb = new byte[w * h * 3];
+            if (this.rgb.length != w * h * 3) {
+               this.rgb = new byte[w * h * 3];
+            }
+
+            byte[] rgb = this.rgb;
             long pixels = MemoryUtil.memGetAddress(picture.address() + SDL_Surface.PIXELS);
 
             for (int y = 0; y < h; y++) {
