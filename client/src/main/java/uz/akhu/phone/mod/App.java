@@ -528,6 +528,10 @@ final class App implements Host {
             }
          } else if (o.has("event")) {
             this.event(o);
+            // These change nothing on the screen, and in a call they come all the time.
+            if (List.of("noise", "hold").contains(o.get("event").getAsString())) {
+               return;
+            }
          }
 
          this.changed();

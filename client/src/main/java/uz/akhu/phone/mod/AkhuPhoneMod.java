@@ -330,6 +330,7 @@ public final class AkhuPhoneMod implements ClientModInitializer, App.Game {
          }
       }
 
+      this.webcam.slow(this.film.live());
       if (this.webcam.on() && !this.app.small() && !(this.game.gui.screen() instanceof PhoneScreen)) {
          this.webcam.stop();
       }

@@ -132,8 +132,14 @@ final class Film {
       this.ownScreen.accept(image);
    }
 
-   void filter(String name) {
-      this.filter = name;
+   synchronized void filter(String name) {
+      if (!this.filter.equals(name)) {
+         this.filter = name;
+         if (this.cam != Host.Cam.WEBCAM) {
+            // The last picture may be an old one: without a filter the phone shows the game itself.
+            this.own = null;
+         }
+      }
    }
 
    void zoom(double to) {

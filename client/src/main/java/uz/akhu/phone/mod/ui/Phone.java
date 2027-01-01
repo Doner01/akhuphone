@@ -2774,13 +2774,20 @@ public final class Phone {
       List<String> all = this.host.gallery();
       double side = 176.0;
       double gap = 6.0;
+      long until = System.nanoTime() + 12_000_000L;
 
       for (int i = 0; i < all.size(); i++) {
          String p = all.get(i);
          double x = i % 3 * (side + gap);
          double y = 138.0 + i / 3 * (side + gap) - this.scroll;
          if (!(y < -40.0) && !(y > 960.0)) {
-            BufferedImage img = this.small(p, 178, 178);
+            // Reading many big photos at once would stop the phone, so they come one after the other.
+            boolean late = System.nanoTime() > until && !this.small.containsKey(p + 178);
+            BufferedImage img = late ? null : this.small(p, 178, 178);
+            if (late) {
+               this.wake(16);
+            }
+
             int s = this.hot("shot" + p, x, y, side, side, () -> {
                if (pick) {
                   this.host.sendPhoto(this.page.arg, p);

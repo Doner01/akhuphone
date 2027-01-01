@@ -70,4 +70,24 @@ class GlassTest {
       assertEquals("left", Glass.next("right", true));
       assertEquals("right", Glass.next("left", true));
    }
+
+   /** Only the changed rows are sent, and the picture has to be the same as one that was sent whole. */
+   @Test
+   void aSmallChangeGivesTheSamePicture() {
+      java.util.Random random = new java.util.Random(7);
+      for (int[] size : new int[][]{{64, 96}, {61, 97}, {33, 30}}) {
+         var image = new java.awt.image.BufferedImage(size[0], size[1], java.awt.image.BufferedImage.TYPE_INT_RGB);
+         Glass.Layer parts = new Glass.Layer("parts");
+         parts.put(image, true);
+         for (int i = 0; i < 200; i++) {
+            int y = random.nextInt(size[1]);
+            image.setRGB(random.nextInt(size[0]), y, random.nextInt());
+            parts.put(image, true);
+            assertTrue(parts.top <= y && parts.end > y);
+            Glass.Layer whole = new Glass.Layer("whole");
+            whole.put(image, true);
+            assertEquals(whole.data, parts.data, size[0] + "x" + size[1] + " row " + y);
+         }
+      }
+   }
 }
