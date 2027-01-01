@@ -17,7 +17,7 @@ A phone for Minecraft 26.3: chats, groups, photos, voice and video calls, notes,
 | `client/` | Fabric mod, the phone itself | `mods` folder of every player. Needs Fabric Loader 0.19.3 or newer, nothing else. The browser needs 0.19.5 or newer |
 | `server/` | Paper plugin, keeps chats and connects calls | `plugins` folder of the server |
 
-Both need Java 25. Updating both gives all features. A 2.2.0 or 2.1.0 mod also works with the 2.0.0 plugin, and a 2.0.0 mod works with the 2.1.0 plugin; new server features stay unavailable until the plugin is updated.
+Both need Java 25. Updating both gives all features. A 2.2.1, 2.2.0 or 2.1.0 mod also works with the 2.0.0 plugin, and a 2.0.0 mod works with the 2.1.0 plugin; new server features stay unavailable until the plugin is updated.
 
 AuthMe is optional: with it, the phone waits until the player has logged in. MegaArena is optional too: its web server lets players read and write chats while they are not on the server.
 

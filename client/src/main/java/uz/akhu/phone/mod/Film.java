@@ -151,7 +151,11 @@ final class Film {
 
       image = Filters.apply(image, this.filter);
       if (this.cam == by) {
-         this.ownScreen.accept(image);
+         // The phone shows a plain picture of the game straight from the graphics card.
+         if (by == Host.Cam.WEBCAM || !this.plain()) {
+            this.ownScreen.accept(image);
+         }
+
          this.recorder.accept(image);
       }
 
