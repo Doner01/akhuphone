@@ -114,6 +114,12 @@ Player, `config/akhuphone/settings.properties`:
 
 When the server moves, change `ADDRESSES` and `RELAY` in `AkhuPhoneMod.java`.
 
+## Minecraft 1.12.2 with Forge
+
+`forge/` is the same phone for Minecraft 1.12.2 (Forge 14.23.5.2864, Java 8). It has no browser, Instagram, webcam or automatic updates. To let these players join, the server needs ViaVersion and ViaBackwards. They see nothing below height 0.
+
+Build it with Java 21: `cd forge && ./gradlew build`. The finished file is `forge/build/libs/AkhuPhone-forge-1.12.2-<version>-forge.jar`.
+
 ## Building
 
 Install Java 25, then:
